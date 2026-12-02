@@ -1,6 +1,6 @@
 // Modèle Excel verrouillé + lecture à l'import (nécessite ExcelJS chargé avant)
-const CATEGORIES = ['maraîcher', 'fleurs comestibles', 'ornementales', 'aromatiques'];
-const COLS = [['nom', 30], ['categorie', 22], ['variete', 24], ['prix', 12], ['stock', 12], ['description', 40]];
+const CATEGORIES = ['maraîcher', 'fleurs', 'aromatiques'];
+const COLS = [['espece', 28], ['categorie', 22], ['variete', 26], ['prix', 12], ['stock', 12], ['description', 40]];
 
 async function buildTemplate(password) {
   const wb = new ExcelJS.Workbook();
@@ -21,7 +21,7 @@ async function buildTemplate(password) {
   const doc = wb.addWorksheet('Mode d\'emploi');
   doc.getColumn(1).width = 110;
   ['Remplir uniquement l\'onglet "Produits" : une ligne par produit.',
-   'nom : obligatoire. categorie : choisir dans la liste. variete : facultatif.',
+   'espece : obligatoire (ex. Tomate). categorie : choisir dans la liste. variete : facultatif (ex. Cœur de bœuf).',
    'prix : prix TTC en euros (ex. 2,50). stock : entier (quantité disponible au départ).',
    'Les en-têtes sont verrouillés (ne rien renommer). Enregistrer en .xlsx puis, dans le site : Stock > Importer.',
    'Chaque ligne importée CRÉE un nouveau produit : ne réimportez pas deux fois le même fichier.'].forEach((t, i) => { doc.getCell(i + 1, 1).value = t; });

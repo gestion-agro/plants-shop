@@ -2,7 +2,7 @@ document.getElementById('titre').textContent = C.NOM_BOUTIQUE;
 let produits = [], creneaux = [], creneauxErr = '';
 let cart = {}; try { cart = JSON.parse(localStorage.getItem('cart') || '{}'); } catch { cart = {}; }
 const save = () => { try { localStorage.setItem('cart', JSON.stringify(cart)); } catch {} document.getElementById('n').textContent = Object.values(cart).reduce((a, b) => a + b, 0); };
-const ICON = { 'maraîcher': '🍅', 'fleurs comestibles': '🌼', 'ornementales': '🌸', 'aromatiques': '🌿' };
+const ICON = { 'maraîcher': '🍅', 'fleurs': '🌸', 'aromatiques': '🌿' };
 
 async function load() {
   const { data, error } = await sb.from('produits').select('*').eq('actif', true).order('categorie').order('nom');
