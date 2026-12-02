@@ -1,0 +1,76 @@
+document.getElementById('titre').textContent = C.NOM_BOUTIQUE;
+let produits = [], creneaux = [];
+let cart = {}; try { cart = JSON.parse(localStorage.getItem('cart') || '{}'); } catch { cart = {}; }
+const save = () => { try { localStorage.setItem('cart', JSON.stringify(cart)); } catch {} document.getElementById('n').textContent = Object.values(cart).reduce((a, b) => a + b, 0); };
+const ICON = { 'maraîcher': '🍅', 'fleurs comestibles': '🌼', 'ornementales': '🌸', 'aromatiques': '🌿' };
+
+async function load() {
+  const { data, error } = await sb.from('produits').select('*').eq('actif', true).order('categorie').order('nom');
+  if (error) { document.getElementById('liste').append(h('p', { class: 'err' }, 'Chargement impossible : ' + error.message)); return; }
+  produits = data;
+  const cats = [...new Set(produits.map((p) => p.categorie))];
+  document.getElementById('cat').append(...cats.map((c) => h('option', { value: c }, c)));
+  render();
+}
+function render() {
+  const q = document.getElementById('q').value.toLowerCase(), cat = document.getElementById('cat').value;
+  const l = produits.filter((p) => (!cat || p.categorie === cat) && (p.nom + ' ' + (p.variete || '')).toLowerCase().includes(q));
+  const box = document.getElementById('liste'); box.replaceChildren();
+  document.getElementById('vide').hidden = l.length > 0;
+  for (const p of l) {
+    const ep = p.stock <= 0;
+    box.append(h('div', { class: 'card' },
+      p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy' }) : h('div', { class: 'ph' }, ICON[p.categorie.toLowerCase()] || '🌱'),
+      h('span', { class: 'tag' }, p.categorie),
+      h('b', {}, p.nom), p.variete && h('span', { class: 'mut' }, p.variete), p.description && h('span', { class: 'mut' }, p.description),
+      h('span', { class: 'price' }, eur(p.prix)),
+      h('span', { class: ep ? 'err' : 'mut' }, ep ? 'Épuisé' : p.stock <= 10 ? `Plus que ${p.stock}` : 'En stock'),
+      h('button', { class: 'pri', disabled: ep, onclick: () => { cart[p.id] = Math.min((cart[p.id] || 0) + 1, p.stock); save(); } }, 'Ajouter')));
+  }
+}
+document.getElementById('q').addEventListener('input', render);
+document.getElementById('cat').addEventListener('change', render);
+
+document.getElementById('cartbtn').addEventListener('click', async () => {
+  const { data } = await sb.from('creneaux').select('id,date,capacite,canaux(nom)').order('date');
+  creneaux = data || [];
+  openCart();
+});
+function openCart() {
+  const f = document.getElementById('cartform'); f.replaceChildren();
+  const lines = Object.entries(cart).map(([id, q]) => [produits.find((p) => p.id === id), q]).filter(([p]) => p);
+  if (!lines.length) { f.append(h('p', {}, 'Votre panier est vide.'), h('button', { value: 'x' }, 'Fermer')); document.getElementById('dlg').showModal(); return; }
+  const total = lines.reduce((a, [p, q]) => a + p.prix * q, 0);
+  const msg = h('p', { class: 'err', role: 'alert' });
+  const sel = h('select', { name: 'creneau', required: true }, h('option', { value: '' }, '— choisir —'),
+    creneaux.map((c) => h('option', { value: c.id }, `${c.canaux.nom} — ${dfr(c.date)}`)));
+  const I = (label, name, attrs = {}) => h('label', {}, label, h('input', { name, ...attrs }));
+  const submit = h('button', { class: 'pri', type: 'submit' }, 'Valider la réservation');
+  f.append(h('h3', {}, 'Mon panier'),
+    h('table', {}, lines.map(([p, q]) => h('tr', {}, h('td', {}, p.nom + (p.variete ? ' ' + p.variete : '')),
+      h('td', {}, h('input', { type: 'number', min: 0, max: p.stock, value: q, style: 'width:70px', onchange: (e) => { const v = Math.max(0, Math.min(+e.target.value || 0, p.stock)); if (v) cart[p.id] = v; else delete cart[p.id]; save(); openCart(); } })),
+      h('td', {}, eur(p.prix * q))))),
+    h('p', {}, h('b', {}, 'Total : ' + eur(total)), ' — paiement sur place'),
+    h('label', {}, 'Canal et date de retrait', sel),
+    h('div', { class: 'cols' }, I('Prénom', 'prenom', { required: true, autocomplete: 'given-name' }), I('Nom', 'nom', { required: true, autocomplete: 'family-name' }),
+      I('E-mail', 'email', { type: 'email', required: true, autocomplete: 'email' }), I('Téléphone', 'tel', { type: 'tel', autocomplete: 'tel' }),
+      I('Âge', 'age', { type: 'number', min: 5, max: 120 }),
+      h('label', {}, 'Catégorie socio-professionnelle', h('select', { name: 'csp' }, h('option', { value: '' }, '—'),
+        ['Agriculteur exploitant', 'Artisan, commerçant, chef d’entreprise', 'Cadre, profession intellectuelle supérieure', 'Profession intermédiaire', 'Employé', 'Ouvrier', 'Retraité', 'Étudiant / lycéen', 'Sans activité'].map((x) => h('option', { value: x }, x))))),
+    h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'consent', required: true }),
+      h('span', {}, 'J’accepte que mes données (identité, contact, âge, CSP) soient enregistrées par le lycée pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment.')),
+    msg, h('div', { class: 'bar' }, submit, h('button', { value: 'x', formnovalidate: true }, 'Fermer')));
+  f.onsubmit = async (e) => {
+    if (e.submitter !== submit) return; e.preventDefault(); submit.disabled = true; msg.textContent = '';
+    const d = Object.fromEntries(new FormData(f));
+    const { data, error } = await sb.rpc('passer_commande', {
+      p_client: { prenom: d.prenom, nom: d.nom, email: d.email, tel: d.tel, age: d.age, csp: d.csp, consentement: !!d.consent },
+      p_creneau: d.creneau, p_lignes: lines.map(([p, q]) => ({ produit_id: p.id, quantite: q })) });
+    if (error) { msg.textContent = error.message; submit.disabled = false; return; }
+    cart = {}; save();
+    f.replaceChildren(h('h3', { class: 'ok' }, 'Réservation enregistrée ✔'), h('p', {}, 'Vos plants sont réservés. Vous recevrez un e-mail de confirmation dès qu’un élève du lycée aura validé votre commande.'), h('button', { value: 'x' }, 'Fermer'));
+    load();
+  };
+  document.getElementById('dlg').showModal();
+}
+save(); load();

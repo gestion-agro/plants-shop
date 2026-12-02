@@ -1,0 +1,13 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plants du lycée</title><link rel="stylesheet" href="css/style.css"></head><body>
+<header><h1 id="titre">Plants</h1><a href="admin.html">Espace lycée</a></header>
+<main>
+  <p class="mut">Réservez vos plants en ligne, paiement et retrait sur place au canal et à la date choisis.</p>
+  <div class="bar"><input id="q" type="search" placeholder="Rechercher un plant…"><select id="cat"><option value="">Toutes catégories</option></select></div>
+  <div id="liste" class="grid"></div><p id="vide" class="mut" hidden>Aucun produit disponible.</p>
+</main>
+<button id="cartbtn" class="pri">🛒 Panier (<span id="n">0</span>)</button>
+<dialog id="dlg"><form method="dialog" id="cartform"></form></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="js/config.js"></script><script src="js/common.js"></script><script src="js/shop.js"></script>
+</body></html>
