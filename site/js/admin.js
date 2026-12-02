@@ -24,11 +24,11 @@ function loginView() {
 }
 
 function show() {
-  const tabs = [['commandes', 'Commandes'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
+  const tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
   if (me.role === 'prof') tabs.push(['comptes', 'Comptes']);
   const body = h('div');
   app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; show(); } }, l))), body);
-  ({ commandes, stock, creneaux: creneauxView, clients, suivi, comptes })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
+  ({ commandes, caisse: ventesCaisse, stock, creneaux: creneauxView, clients, suivi, comptes })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
 }
 const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
 
@@ -59,6 +59,29 @@ async function commandes(box) {
   box.replaceChildren(h('div', { class: 'bar' }, filt, h('button', { onclick: () => download('commandes.csv', toCSV(rows.map((r) => ({ date: r.created_at, client: `${r.clients.prenom} ${r.clients.nom}`, email: r.clients.email, canal: r.creneaux.canaux.nom + (r.creneaux.libelle ? ' – ' + r.creneaux.libelle : ''), retrait: r.creneaux.date, total: r.total, statut: r.statut })))) }, 'Exporter CSV')), info, out);
 }
 
+// ---------- VENTES CAISSE ----------
+const PAYL = { especes: 'Espèces', cb: 'Carte', cheque: 'Chèque' };
+async function ventesCaisse(box) {
+  const iso = (d) => d.toISOString().slice(0, 10), now = new Date();
+  const du = h('input', { type: 'date', value: iso(new Date(now.getFullYear(), now.getMonth(), 1)) }), au = h('input', { type: 'date', value: iso(now) });
+  const out = h('div');
+  async function charge() {
+    const a = new Date(du.value + 'T00:00:00'), b = new Date(au.value + 'T23:59:59');
+    const rows = must(await sb.from('ventes_caisse').select('id,created_at,paiement,total,remise,annulee,canaux(nom),profiles(prenom,nom),ventes_caisse_lignes(quantite,prix_unitaire,produits(nom,variete))').gte('created_at', a.toISOString()).lte('created_at', b.toISOString()).order('created_at', { ascending: false }).limit(2000));
+    const ok = rows.filter((r) => !r.annulee), sum = (f) => ok.filter(f).reduce((x, r) => x + Number(r.total), 0);
+    const parCanal = {}; ok.forEach((r) => { const k = r.canaux?.nom || '(sans canal)'; parCanal[k] = (parCanal[k] || 0) + Number(r.total); });
+    const parProd = {}; ok.forEach((r) => r.ventes_caisse_lignes.forEach((l) => { const k = l.produits.nom + (l.produits.variete ? ' — ' + l.produits.variete : ''); parProd[k] = parProd[k] || { q: 0, ca: 0 }; parProd[k].q += l.quantite; parProd[k].ca += l.quantite * l.prix_unitaire; }));
+    out.replaceChildren(
+      h('div', { class: 'panel' }, h('b', {}, `${ok.length} vente(s) — ${eur(sum(() => true))}`), h('p', { class: 'mut' }, Object.entries(PAYL).map(([k, v]) => `${v} ${eur(sum((r) => r.paiement === k))}`).join(' · ') + '  |  ' + Object.entries(parCanal).map(([k, v]) => `${k} ${eur(v)}`).join(' · '))),
+      h('h3', {}, 'Par produit'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Produit', 'Quantité', 'CA'].map((x) => h('th', {}, x))), Object.entries(parProd).sort((x, y) => y[1].q - x[1].q).map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v.q), h('td', {}, eur(v.ca)))))),
+      h('h3', {}, 'Toutes les ventes'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Par', 'Canal', 'Paiement', 'Remise', 'Total', ''].map((x) => h('th', {}, x))), rows.map((r) => h('tr', { style: r.annulee ? 'opacity:.5;text-decoration:line-through' : '' },
+        h('td', {}, new Date(r.created_at).toLocaleString('fr-FR')), h('td', {}, r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : ''), h('td', {}, r.canaux?.nom || ''), h('td', {}, PAYL[r.paiement]), h('td', {}, Number(r.remise) ? eur(r.remise) : ''), h('td', {}, eur(r.total)), h('td', {}, r.annulee ? 'annulée' : ''))))),
+      h('button', { onclick: () => download('ventes_caisse.csv', toCSV(rows.map((r) => ({ date: r.created_at, eleve: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : '', canal: r.canaux?.nom || '', paiement: PAYL[r.paiement], remise: r.remise, total: r.total, annulee: r.annulee ? 'oui' : '' })))) }, 'Exporter CSV'));
+  }
+  du.onchange = au.onchange = charge;
+  box.replaceChildren(h('div', { class: 'bar' }, h('label', {}, 'Du', du), h('label', {}, 'Au', au)), out); await charge();
+}
+
 // ---------- STOCK ----------
 async function resizeImage(file, max = 900) {
   const bmp = await createImageBitmap(file); const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
@@ -74,6 +97,30 @@ async function uploadPhoto(file) {
   return sb.storage.from('photos').getPublicUrl(path).data.publicUrl;
 }
 let showArchived = false;
+function editProduit(p) {
+  const dlg = h('dialog'); const msg = h('p', { class: 'err' });
+  const F = (label, el) => h('label', {}, label, el);
+  const nom = h('input', { value: p.nom, required: true }), variete = h('input', { value: p.variete || '' }),
+    cat = h('select', {}, CATEGORIES.map((c) => h('option', { value: c, selected: c === p.categorie }, c))),
+    prix = h('input', { type: 'number', step: '0.01', min: 0, value: p.prix }),
+    desc = h('textarea', { rows: 5 }), url = h('input', { type: 'url', value: p.image_url || '', placeholder: 'https://…' }),
+    file = h('input', { type: 'file', accept: 'image/*' }),
+    toutes = h('input', { type: 'checkbox' });
+  desc.value = p.description || '';
+  const save = h('button', { class: 'pri', type: 'submit' }, 'Enregistrer');
+  const f = h('form', { onsubmit: async (e) => { e.preventDefault(); save.disabled = true; msg.textContent = '';
+    try { let image = url.value.trim() || null; if (file.files[0]) image = await uploadPhoto(file.files[0]);
+      const { error } = await sb.from('produits').update({ nom: nom.value.trim(), variete: variete.value.trim() || null, categorie: cat.value, prix: +prix.value, description: desc.value.trim() || null, image_url: image }).eq('id', p.id);
+      if (error) throw error;
+      if (toutes.checked) { const r2 = await sb.from('produits').update({ image_url: image }).eq('nom', p.nom); if (r2.error) throw r2.error; }
+      dlg.close(); dlg.remove(); show(); } catch (x) { msg.textContent = x.message; save.disabled = false; } } },
+    h('h3', {}, 'Modifier le produit'), h('div', { class: 'cols' }, F('Espèce', nom), F('Variété', variete), F('Catégorie', cat), F('Prix TTC €', prix)),
+    F('Description (Entrée = nouvelle ligne)', desc), F('Lien de la photo (URL) — vider pour retirer la photo', url), F('ou importer une nouvelle photo (remplace le lien)', file),
+    h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, toutes, `Utiliser cette photo pour toutes les variétés de « ${p.nom} »`),
+    p.image_url && h('img', { src: p.image_url, alt: '', style: 'max-height:90px;margin-top:6px;border-radius:8px' }), msg,
+    h('div', { class: 'bar', style: 'margin-top:10px' }, save, h('button', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Annuler')));
+  dlg.append(f); document.body.append(dlg); dlg.showModal();
+}
 async function stock(box) {
   const all = must(await sb.from('produits').select('*').order('categorie').order('nom'));
   const rows = all.filter((p) => showArchived || p.actif);
@@ -90,7 +137,7 @@ async function stock(box) {
       h('label', {}, 'Stock initial', h('input', { name: 'stock', type: 'number', min: 0, value: 0 })),
       h('label', {}, 'Photo (importer depuis l\'appareil)', h('input', { name: 'photo', type: 'file', accept: 'image/*' })),
       h('label', {}, 'ou lien de photo (URL)', h('input', { name: 'image_url', type: 'url' })),
-      h('label', {}, 'Description', h('input', { name: 'description' }))), h('button', { class: 'pri' }, 'Ajouter'));
+      h('label', { style: 'grid-column:1/-1' }, 'Description (Entrée = nouvelle ligne)', h('textarea', { name: 'description', rows: 4 }))), h('button', { class: 'pri' }, 'Ajouter'));
   const imp = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true, onchange: async (e) => {
     const file = e.target.files[0]; if (!file) return;
     let list; try { list = /\.xlsx$/i.test(file.name) ? await readXlsxRows(await file.arrayBuffer()) : parseCSV(await file.text()); } catch (x) { return alert('Fichier illisible : ' + x.message); }
@@ -99,7 +146,7 @@ async function stock(box) {
       const cat = CATEGORIES.includes((r.categorie || '').toLowerCase()) ? r.categorie.toLowerCase() : null;
       if (!cat) { alert(`Ligne "${esp}" ignorée : catégorie invalide (${r.categorie || 'vide'}).`); continue; }
       const prix = parseFloat(String(r.prix || '0').replace(',', '.'));
-      const ins = await sb.from('produits').insert({ nom: esp, categorie: cat, variete: r.variete || null, description: r.description || null, prix: isNaN(prix) ? 0 : prix }).select().single();
+      const ins = await sb.from('produits').insert({ nom: esp, categorie: cat, variete: r.variete || null, description: r.description || null, image_url: /^https?:\/\//i.test(r.photo || '') ? r.photo : null, prix: isNaN(prix) ? 0 : prix }).select().single();
       if (ins.error) { alert(`Ligne "${esp}" : ${ins.error.message}`); continue; }
       const st = parseInt(r.stock || '0'); if (st > 0) await sb.rpc('ajuster_stock', { p_produit: ins.data.id, p_delta: st, p_motif: 'import fichier' }); n++; }
     alert(n + ' produit(s) importé(s)'); show(); } });
@@ -116,7 +163,7 @@ async function stock(box) {
       rows.map((p) => h('tr', {}, h('td', {}, p.nom), h('td', {}, p.variete || ''), h('td', {}, p.categorie), h('td', {}, photoBtn(p)),
         h('td', {}, h('input', { type: 'number', step: '0.01', value: p.prix, style: 'width:90px', onchange: async (e) => { const { error } = await sb.from('produits').update({ prix: +e.target.value }).eq('id', p.id); if (error) alert(error.message); } })),
         h('td', { class: p.stock <= 5 ? 'low' : '' }, p.stock), h('td', {}, h('input', { type: 'checkbox', checked: p.actif, onchange: async (e) => { await sb.from('produits').update({ actif: e.target.checked }).eq('id', p.id); } })),
-        h('td', {}, h('button', { onclick: () => adj(p, 1) }, '+ Entrée'), h('button', { onclick: () => adj(p, -1) }, '− Sortie')))))),
+        h('td', {}, h('button', { onclick: () => adj(p, 1) }, '+ Entrée'), h('button', { onclick: () => adj(p, -1) }, '− Sortie'), h('button', { onclick: () => editProduit(p) }, 'Modifier')))))),
     h('h3', {}, 'Derniers mouvements'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Produit', 'Δ', 'Motif', 'Par'].map((x) => h('th', {}, x))),
       mv.map((m) => h('tr', {}, h('td', {}, new Date(m.created_at).toLocaleString('fr-FR')), h('td', {}, m.produits ? lib(m.produits) : ''), h('td', {}, m.delta), h('td', {}, m.motif), h('td', {}, m.profiles ? `${m.profiles.prenom} ${m.profiles.nom}` : 'client (web)'))))));
 }

@@ -26,3 +26,4 @@ button.add.done{background:#1b5e20;border-color:#1b5e20}
 #cartbtn.bump{animation:bump .4s}@keyframes bump{40%{transform:scale(1.18)}}
 #toast{position:fixed;left:50%;bottom:70px;transform:translate(-50%,20px);background:#1d2b1f;color:#fff;padding:10px 16px;border-radius:99px;opacity:0;pointer-events:none;transition:.25s;z-index:10;max-width:90vw;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+.desc{white-space:pre-line}textarea{width:100%;font:inherit}dialog form label{margin-top:6px}

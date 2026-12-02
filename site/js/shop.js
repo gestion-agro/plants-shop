@@ -20,9 +20,9 @@ function render() {
   for (const p of l) {
     const ep = p.stock <= 0;
     box.append(h('div', { class: 'card' },
-      p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy' }) : h('div', { class: 'ph' }, ICON[p.categorie.toLowerCase()] || '🌱'),
+      p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy', onerror: (e) => e.target.replaceWith(h('div', { class: 'ph' }, ICON[p.categorie.toLowerCase()] || '🌱')) }) : h('div', { class: 'ph' }, ICON[p.categorie.toLowerCase()] || '🌱'),
       h('span', { class: 'tag' }, p.categorie),
-      h('b', {}, p.nom), p.variete && h('span', { class: 'mut' }, p.variete), p.description && h('span', { class: 'mut' }, p.description),
+      h('b', {}, p.nom), p.variete && h('span', { class: 'mut' }, p.variete), p.description && h('span', { class: 'mut desc' }, p.description),
       h('span', { class: 'price' }, eur(p.prix)),
       h('span', { class: ep ? 'err' : 'mut' }, ep ? 'Épuisé' : p.stock <= 10 ? `Plus que ${p.stock}` : 'En stock'),
       ep ? null : addRow(p)));
@@ -77,7 +77,7 @@ function openCart() {
       h('label', {}, 'Catégorie socio-professionnelle', h('select', { name: 'csp' }, h('option', { value: '' }, '—'),
         ['Agriculteur exploitant', 'Artisan, commerçant, chef d’entreprise', 'Cadre, profession intellectuelle supérieure', 'Profession intermédiaire', 'Employé', 'Ouvrier', 'Retraité', 'Étudiant / lycéen', 'Sans activité'].map((x) => h('option', { value: x }, x))))),
     h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'consent', required: true }),
-      h('span', {}, 'J’accepte que mes données (identité, contact, âge, CSP) soient enregistrées par le lycée pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment.')),
+      h('span', {}, 'J’accepte que mes données (identité, contact, âge, CSP) soient enregistrées par le lycée pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment. ', h('a', { href: 'mentions.html', target: '_blank' }, 'En savoir plus'))),
     msg, h('div', { class: 'bar' }, submit, h('button', { value: 'x', formnovalidate: true }, 'Fermer')));
   f.onsubmit = async (e) => {
     if (e.submitter !== submit) return; e.preventDefault(); submit.disabled = true; msg.textContent = '';
