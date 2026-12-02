@@ -41,23 +41,23 @@ function render() {
   const nav = h('div'), grid = h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fill,minmax(150px,1fr))' });
   const ajouter = (p) => { if ((ticket[p.id] || 0) >= p.stock) { flash(p.stock <= 0 ? `${lib(p)} : épuisé` : `Stock insuffisant : ${p.stock} disponible(s)`); return; } ticket[p.id] = (ticket[p.id] || 0) + 1; flash(`+1 ${lib(p)}`); drawTicket(); };
   const especes = (cat) => { const m = new Map(); produits.filter((p) => p.categorie === cat).forEach((p) => { if (!m.has(p.nom)) m.set(p.nom, []); m.get(p.nom).push(p); }); return m; };
-  const tile = (p, titre) => h('button', { class: 'card tile' + (p.stock <= 0 ? ' out' : ''), disabled: p.stock <= 0, onclick: () => ajouter(p) },
-    h('b', {}, titre), titre !== lib(p) && h('span', { class: 'mut' }, p.nom), h('span', { class: 'price' }, eur(p.prix)), h('span', { class: p.stock <= 0 ? 'low' : 'mut' }, p.stock <= 0 ? 'Stock 0' : 'Stock ' + p.stock));
+  const tile = (p) => h('button', { class: 'card tile' + (p.stock <= 0 ? ' out' : ''), disabled: p.stock <= 0, onclick: () => ajouter(p) },
+    h('span', { class: 'esp' }, p.nom), h('span', { class: 'var' }, p.variete || '—'),
+    h('span', { class: 'foot' }, h('span', { class: 'price' }, eur(p.prix)), h('span', { class: 'pill' + (p.stock <= 0 ? ' zero' : p.stock <= 5 ? ' low' : '') }, p.stock <= 0 ? 'Épuisé' : 'Stock ' + p.stock)));
   window.drawNav = () => {
-    const tabs = h('div', { class: 'tabs' }, h('button', { class: navCat === 'fav' ? 'on' : '', onclick: () => { navCat = 'fav'; navEsp = null; recherche = ''; q.value = ''; drawNav(); drawGrid(); } }, '★ Fréquents'),
-      cats.map((c) => h('button', { class: navCat === c ? 'on' : '', onclick: () => { navCat = c; navEsp = null; recherche = ''; q.value = ''; drawNav(); drawGrid(); } }, c)));
-    const chips = navCat && navCat !== 'fav' && !recherche ? h('div', { class: 'bar' }, [...especes(navCat)].map(([nom, l]) =>
-      h('button', { class: navEsp === nom ? 'pri' : '', onclick: () => { if (l.length === 1) ajouter(l[0]); else { navEsp = nom; drawNav(); drawGrid(); } } }, l.length > 1 ? `${nom} (${l.length})` : nom))) : null;
+    const go = (c) => () => { navCat = c; navEsp = null; recherche = ''; q.value = ''; drawNav(); drawGrid(); };
+    const tabs = h('div', { class: 'tabs' }, h('button', { class: navCat === 'fav' ? 'on' : '', onclick: go('fav') }, '★ Fréquents'), cats.map((c) => h('button', { class: navCat === c ? 'on' : '', onclick: go(c) }, c)));
+    const chips = navCat && navCat !== 'fav' && !recherche ? h('div', { class: 'chips' }, [...especes(navCat)].map(([nom, l]) =>
+      h('button', { class: navEsp === nom ? 'on' : '', onclick: () => { navEsp = navEsp === nom ? null : nom; drawNav(); drawGrid(); } }, l.length > 1 ? `${nom} (${l.length})` : nom))) : '';
     nav.replaceChildren(tabs, chips);
   };
   window.drawGrid = () => {
-    let l, titre = lib;
+    let l;
     if (recherche) l = produits.filter((p) => lib(p).toLowerCase().includes(recherche));
     else if (navCat === 'fav') l = topFav();
-    else if (navEsp) { l = produits.filter((p) => p.categorie === navCat && p.nom === navEsp); titre = (p) => p.variete || p.nom; }
-    else l = [];
-    if (!l.length) { grid.replaceChildren(h('p', { class: 'mut' }, recherche ? 'Aucun résultat.' : navCat === 'fav' ? 'Les produits les plus vendus apparaîtront ici. Choisissez une catégorie.' : 'Choisissez une espèce ci-dessus.')); return; }
-    grid.replaceChildren(...l.map((p) => tile(p, titre(p))));
+    else l = produits.filter((p) => p.categorie === navCat && (!navEsp || p.nom === navEsp));
+    if (!l.length) { grid.replaceChildren(h('p', { class: 'mut' }, recherche ? 'Aucun résultat.' : navCat === 'fav' ? 'Les produits les plus vendus apparaîtront ici. Choisissez une catégorie.' : 'Aucun produit.')); return; }
+    grid.replaceChildren(...l.map(tile));
   };
   const tk = h('div', { class: 'panel', id: 'ticket' });
   const canalSel = h('select', { onchange: (e) => { try { localStorage.setItem(CK, e.target.value); } catch {} } }, h('option', { value: '' }, 'Canal : (aucun)'),

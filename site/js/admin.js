@@ -79,7 +79,10 @@ async function ventesCaisse(box) {
       h('button', { onclick: () => download('ventes_caisse.csv', toCSV(rows.map((r) => ({ date: r.created_at, eleve: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : '', canal: r.canaux?.nom || '', paiement: PAYL[r.paiement], remise: r.remise, total: r.total, annulee: r.annulee ? 'oui' : '' })))) }, 'Exporter CSV'));
   }
   du.onchange = au.onchange = charge;
-  box.replaceChildren(h('div', { class: 'bar' }, h('label', {}, 'Du', du), h('label', {}, 'Au', au)), out); await charge();
+  const sync = h('button', { onclick: async () => { sync.disabled = true; sync.textContent = 'Mise à jour…'; const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
+    sync.disabled = false; sync.textContent = 'Mettre à jour le Google Sheet';
+    alert(error ? 'Échec : ' + (error.context ? await error.context.text().catch(() => error.message) : error.message) : 'Google Sheet mis à jour : ' + JSON.stringify(data.annees)); } }, 'Mettre à jour le Google Sheet');
+  box.replaceChildren(h('div', { class: 'bar' }, h('label', {}, 'Du', du), h('label', {}, 'Au', au), sync), out); await charge();
 }
 
 // ---------- STOCK ----------

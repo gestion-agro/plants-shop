@@ -22,7 +22,7 @@ function render() {
     box.append(h('div', { class: 'card' },
       p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy', onerror: (e) => e.target.replaceWith(h('div', { class: 'ph' }, ICON[p.categorie.toLowerCase()] || '🌱')) }) : h('div', { class: 'ph' }, ICON[p.categorie.toLowerCase()] || '🌱'),
       h('span', { class: 'tag' }, p.categorie),
-      h('b', {}, p.nom), p.variete && h('span', { class: 'mut' }, p.variete), p.description && h('span', { class: 'mut desc' }, p.description),
+      h('b', {}, p.nom), p.variete && h('span', { class: 'mut' }, 'Variété : ' + p.variete), p.description && h('span', { class: 'mut desc' }, p.description),
       h('span', { class: 'price' }, eur(p.prix)),
       h('span', { class: ep ? 'err' : 'mut' }, ep ? 'Épuisé' : p.stock <= 10 ? `Plus que ${p.stock}` : 'En stock'),
       ep ? null : addRow(p)));
