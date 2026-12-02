@@ -34,7 +34,7 @@ const must = (r) => { if (r.error) throw new Error(r.error.message); return r.da
 
 // ---------- COMMANDES ----------
 async function commandes(box) {
-  const rows = must(await sb.from('commandes').select('id,statut,total,created_at,clients(prenom,nom,email,tel),creneaux(date,canaux(nom)),commande_lignes(quantite,produits(nom,variete))').order('created_at', { ascending: false }).limit(300));
+  const rows = must(await sb.from('commandes').select('id,statut,total,created_at,clients(prenom,nom,email,tel),creneaux(date,libelle,canaux(nom)),commande_lignes(quantite,produits(nom,variete))').order('created_at', { ascending: false }).limit(300));
   const filt = h('select', {}, h('option', { value: '' }, 'Tous statuts'), Object.entries(STAT).map(([k, v]) => h('option', { value: k }, v)));
   const out = h('div', { class: 'scroll' }); const info = h('p', { class: 'mut' });
   const draw = () => {
@@ -42,7 +42,7 @@ async function commandes(box) {
     out.replaceChildren(h('table', {}, h('tr', {}, ['Reçue', 'Client', 'Retrait', 'Contenu', 'Total', 'Statut', 'Actions'].map((x) => h('th', {}, x))),
       l.map((r) => h('tr', {}, h('td', {}, new Date(r.created_at).toLocaleString('fr-FR')),
         h('td', {}, `${r.clients.prenom} ${r.clients.nom}`, h('br'), h('span', { class: 'mut' }, `${r.clients.email} ${r.clients.tel || ''}`)),
-        h('td', {}, `${r.creneaux.canaux.nom} ${r.creneaux.date}`),
+        h('td', {}, `${r.creneaux.canaux.nom}${r.creneaux.libelle ? ' – ' + r.creneaux.libelle : ''} ${r.creneaux.date}`),
         h('td', {}, r.commande_lignes.map((x) => `${x.quantite}× ${x.produits.nom} ${x.produits.variete || ''}`).join(', ')),
         h('td', {}, eur(r.total)), h('td', {}, STAT[r.statut]),
         h('td', {}, r.statut === 'en_attente' && h('button', { class: 'pri', onclick: () => act(r, 'validee') }, 'Valider + e-mail'),
@@ -56,7 +56,7 @@ async function commandes(box) {
     show();
   }
   filt.onchange = draw; draw();
-  box.replaceChildren(h('div', { class: 'bar' }, filt, h('button', { onclick: () => download('commandes.csv', toCSV(rows.map((r) => ({ date: r.created_at, client: `${r.clients.prenom} ${r.clients.nom}`, email: r.clients.email, canal: r.creneaux.canaux.nom, retrait: r.creneaux.date, total: r.total, statut: r.statut })))) }, 'Exporter CSV')), info, out);
+  box.replaceChildren(h('div', { class: 'bar' }, filt, h('button', { onclick: () => download('commandes.csv', toCSV(rows.map((r) => ({ date: r.created_at, client: `${r.clients.prenom} ${r.clients.nom}`, email: r.clients.email, canal: r.creneaux.canaux.nom + (r.creneaux.libelle ? ' – ' + r.creneaux.libelle : ''), retrait: r.creneaux.date, total: r.total, statut: r.statut })))) }, 'Exporter CSV')), info, out);
 }
 
 // ---------- STOCK ----------
@@ -100,13 +100,13 @@ async function stock(box) {
 // ---------- RETRAITS (canal + date) ----------
 async function creneauxView(box) {
   const canaux = must(await sb.from('canaux').select('*').order('nom'));
-  const rows = must(await sb.from('creneaux').select('id,date,capacite,actif,canaux(nom)').order('date', { ascending: false }).limit(100));
+  const rows = must(await sb.from('creneaux').select('id,date,libelle,capacite,actif,canaux(nom)').order('date', { ascending: false }).limit(100));
   const f = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f));
-    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, capacite: d.capacite ? +d.capacite : null }); if (error) alert(error.message); else show(); } },
+    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null }); if (error) alert(error.message); else show(); } },
     h('h3', {}, 'Nouveau retrait'), h('div', { class: 'cols' }, h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
-      h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
-  box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Canal', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
-    rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, r.canaux.nom), h('td', {}, r.capacite ?? '∞'),
+      h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
+  box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Canal', 'Nom', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
+    rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, r.canaux.nom), h('td', {}, r.libelle || ''), h('td', {}, r.capacite ?? '∞'),
       h('td', {}, h('input', { type: 'checkbox', checked: r.actif, onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } })),
       h('td', {}, me.role === 'prof' && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ?')) return; const { error } = await sb.from('creneaux').delete().eq('id', r.id); if (error) alert('Impossible (des commandes existent ?) : ' + error.message); else show(); } }, 'Suppr.')))))));
 }

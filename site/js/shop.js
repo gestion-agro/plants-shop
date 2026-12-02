@@ -1,5 +1,5 @@
 document.getElementById('titre').textContent = C.NOM_BOUTIQUE;
-let produits = [], creneaux = [];
+let produits = [], creneaux = [], creneauxErr = '';
 let cart = {}; try { cart = JSON.parse(localStorage.getItem('cart') || '{}'); } catch { cart = {}; }
 const save = () => { try { localStorage.setItem('cart', JSON.stringify(cart)); } catch {} document.getElementById('n').textContent = Object.values(cart).reduce((a, b) => a + b, 0); };
 const ICON = { 'maraîcher': '🍅', 'fleurs comestibles': '🌼', 'ornementales': '🌸', 'aromatiques': '🌿' };
@@ -25,14 +25,32 @@ function render() {
       h('b', {}, p.nom), p.variete && h('span', { class: 'mut' }, p.variete), p.description && h('span', { class: 'mut' }, p.description),
       h('span', { class: 'price' }, eur(p.prix)),
       h('span', { class: ep ? 'err' : 'mut' }, ep ? 'Épuisé' : p.stock <= 10 ? `Plus que ${p.stock}` : 'En stock'),
-      h('button', { class: 'pri', disabled: ep, onclick: () => { cart[p.id] = Math.min((cart[p.id] || 0) + 1, p.stock); save(); } }, 'Ajouter')));
+      ep ? null : addRow(p)));
   }
+}
+function addRow(p) {
+  const qty = h('input', { type: 'number', min: 1, max: p.stock, value: 1, 'aria-label': 'Quantité', style: 'width:70px' });
+  const btn = h('button', { class: 'pri add', onclick: () => {
+    const q = Math.max(1, Math.min(parseInt(qty.value) || 1, p.stock));
+    const deja = cart[p.id] || 0, total = Math.min(deja + q, p.stock);
+    cart[p.id] = total; save(); qty.value = 1;
+    toast(total === deja ? `Stock maximum atteint (${p.stock})` : `✔ ${total - deja} × ${p.nom} ajouté (panier : ${total})`);
+    btn.classList.add('done'); btn.textContent = '✔ Ajouté'; setTimeout(() => { btn.classList.remove('done'); btn.textContent = 'Ajouter'; }, 900);
+    const cb = document.getElementById('cartbtn'); cb.classList.remove('bump'); void cb.offsetWidth; cb.classList.add('bump');
+  } }, 'Ajouter');
+  return h('div', { class: 'bar', style: 'margin:0' }, qty, btn);
+}
+let toastT;
+function toast(msg) {
+  let t = document.getElementById('toast'); if (!t) { t = h('div', { id: 'toast', role: 'status' }); document.body.append(t); }
+  t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800);
 }
 document.getElementById('q').addEventListener('input', render);
 document.getElementById('cat').addEventListener('change', render);
 
 document.getElementById('cartbtn').addEventListener('click', async () => {
-  const { data } = await sb.from('creneaux').select('id,date,capacite,canaux(nom)').order('date');
+  const { data, error } = await sb.from('creneaux').select('id,date,libelle,capacite,canaux(nom)').eq('actif', true).order('date');
+  creneauxErr = error ? error.message : '';
   creneaux = data || [];
   openCart();
 });
@@ -43,7 +61,7 @@ function openCart() {
   const total = lines.reduce((a, [p, q]) => a + p.prix * q, 0);
   const msg = h('p', { class: 'err', role: 'alert' });
   const sel = h('select', { name: 'creneau', required: true }, h('option', { value: '' }, '— choisir —'),
-    creneaux.map((c) => h('option', { value: c.id }, `${c.canaux.nom} — ${dfr(c.date)}`)));
+    creneaux.map((c) => h('option', { value: c.id }, `${c.canaux?.nom ?? 'Retrait'}${c.libelle ? ' – ' + c.libelle : ''} — ${dfr(c.date)}`)));
   const I = (label, name, attrs = {}) => h('label', {}, label, h('input', { name, ...attrs }));
   const submit = h('button', { class: 'pri', type: 'submit' }, 'Valider la réservation');
   f.append(h('h3', {}, 'Mon panier'),
@@ -52,6 +70,7 @@ function openCart() {
       h('td', {}, eur(p.prix * q))))),
     h('p', {}, h('b', {}, 'Total : ' + eur(total)), ' — paiement sur place'),
     h('label', {}, 'Canal et date de retrait', sel),
+    creneauxErr ? h('p', { class: 'err' }, 'Retraits non chargés : ' + creneauxErr) : !creneaux.length ? h('p', { class: 'err' }, 'Aucun retrait n\'est ouvert pour le moment. Revenez bientôt !') : '',
     h('div', { class: 'cols' }, I('Prénom', 'prenom', { required: true, autocomplete: 'given-name' }), I('Nom', 'nom', { required: true, autocomplete: 'family-name' }),
       I('E-mail', 'email', { type: 'email', required: true, autocomplete: 'email' }), I('Téléphone', 'tel', { type: 'tel', autocomplete: 'tel' }),
       I('Âge', 'age', { type: 'number', min: 5, max: 120 }),
