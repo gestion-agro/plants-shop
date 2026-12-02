@@ -71,14 +71,22 @@ async function stock(box) {
       h('label', {}, 'Variété', h('input', { name: 'variete' })), h('label', {}, 'Prix TTC €', h('input', { name: 'prix', type: 'number', step: '0.01', min: 0, required: true })),
       h('label', {}, 'Stock initial', h('input', { name: 'stock', type: 'number', min: 0, value: 0 })), h('label', {}, 'Photo (URL)', h('input', { name: 'image_url', type: 'url' })),
       h('label', {}, 'Description', h('input', { name: 'description' }))), h('button', { class: 'pri' }, 'Ajouter'));
-  const imp = h('input', { type: 'file', accept: '.csv', hidden: true, onchange: async (e) => {
-    const list = parseCSV(await e.target.files[0].text()); let n = 0;
-    for (const r of list) { if (!r.nom) continue; const ins = await sb.from('produits').insert({ nom: r.nom, categorie: r.categorie || 'maraîcher', variete: r.variete || null, prix: +(r.prix || '0').replace(',', '.') }).select().single();
-      if (ins.error) { alert(`Ligne "${r.nom}" : ${ins.error.message}`); continue; } const s = parseInt(r.stock || '0'); if (s > 0) await sb.rpc('ajuster_stock', { p_produit: ins.data.id, p_delta: s, p_motif: 'import CSV' }); n++; }
+  const imp = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true, onchange: async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    let list; try { list = /\.xlsx$/i.test(file.name) ? await readXlsxRows(await file.arrayBuffer()) : parseCSV(await file.text()); } catch (x) { return alert('Fichier illisible : ' + x.message); }
+    let n = 0;
+    for (const r of list) { if (!r.nom) continue;
+      const cat = CATEGORIES.includes((r.categorie || '').toLowerCase()) ? r.categorie.toLowerCase() : null;
+      if (!cat) { alert(`Ligne "${r.nom}" ignorée : catégorie invalide (${r.categorie || 'vide'}).`); continue; }
+      const prix = parseFloat(String(r.prix || '0').replace(',', '.'));
+      const ins = await sb.from('produits').insert({ nom: r.nom, categorie: cat, variete: r.variete || null, description: r.description || null, prix: isNaN(prix) ? 0 : prix }).select().single();
+      if (ins.error) { alert(`Ligne "${r.nom}" : ${ins.error.message}`); continue; }
+      const st = parseInt(r.stock || '0'); if (st > 0) await sb.rpc('ajuster_stock', { p_produit: ins.data.id, p_delta: st, p_motif: 'import fichier' }); n++; }
     alert(n + ' produit(s) importé(s)'); show(); } });
+  const modele = async () => { const buf = await buildTemplate(C.CODE_MODELE || 'plants'); download('modele_produits.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
   const adj = async (p, sign) => { const q = parseInt(prompt(`${sign > 0 ? 'Ajouter' : 'Retirer'} combien de ${p.nom} ?`) || '0'); if (!q) return;
     const m = prompt('Motif (production, perte, vente directe…)', sign > 0 ? 'production' : 'perte'); const { error } = await sb.rpc('ajuster_stock', { p_produit: p.id, p_delta: sign * q, p_motif: m }); if (error) alert(error.message); else show(); };
-  box.replaceChildren(f, h('div', { class: 'bar' }, h('button', { onclick: () => imp.click() }, 'Importer CSV (nom;categorie;variete;prix;stock)'), imp,
+  box.replaceChildren(f, h('div', { class: 'bar' }, h('button', { onclick: modele }, 'Télécharger le modèle Excel'), h('button', { onclick: () => imp.click() }, 'Importer (Excel ou CSV)'), imp,
     h('button', { onclick: () => download('stock.csv', toCSV(rows.map((p) => ({ nom: p.nom, categorie: p.categorie, variete: p.variete, prix: p.prix, stock: p.stock, actif: p.actif })))) }, 'Exporter CSV')),
     h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Produit', 'Catégorie', 'Prix', 'Stock dispo', 'Actif', ''].map((x) => h('th', {}, x))),
       rows.map((p) => h('tr', {}, h('td', {}, p.nom + (p.variete ? ' — ' + p.variete : '')), h('td', {}, p.categorie),
