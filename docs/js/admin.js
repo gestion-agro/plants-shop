@@ -377,24 +377,25 @@ async function supprCompte(r) {
   if (!confirm(`Supprimer le compte de ${r.prenom} ${r.nom} ?`)) return;
   try { const d = await gerer({ action: 'delete', user_id: r.id }); alert(d.archive ? 'Ce compte a un historique (ventes, stock, préparations) : il a été désactivé au lieu d\'être supprimé.' : 'Compte supprimé.'); show(); } catch (x) { alert(x.message); }
 }
-async function comptes(box) {
+async function comptes(box, keep) {
   const rows = must(await sb.from('profiles').select('*').order('role').order('nom'));
   let emails = {}, emailErr = ''; try { emails = (await gerer({ action: 'list' })).emails || {}; } catch (x) { emailErr = 'E-mails indisponibles (fonction manage-user non déployée ?) : ' + x.message; }
   const ta = h('textarea', { rows: 6, style: 'width:100%', placeholder: 'Un élève par ligne :\nprénom;nom;email\nLéa;Martin;lea.martin@exemple.fr' });
   const role = h('select', {}, h('option', { value: 'eleve' }, 'Élèves'), h('option', { value: 'prof' }, 'Professeurs'), estAdmin() && h('option', { value: 'admin' }, 'Administrateurs'));
-  const res = h('div');
+  const res = h('div', {}, ...(keep || []));
   const go = async () => {
     const users = ta.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [prenom, nom, email] = l.split(/[;,\t]/).map((x) => x.trim()); return { prenom, nom, email, role: role.value }; });
     if (!users.length) return; res.textContent = 'Création…';
     const { data, error } = await sb.functions.invoke('create-user', { body: { users } });
     if (error) { res.replaceChildren(h('p', { class: 'err' }, error.message)); return; }
     const l = data.results;
-    res.replaceChildren(h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.'),
+    const out = [h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.'),
       h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Mot de passe / erreur'].map((x) => h('th', {}, x))), l.map((r) => h('tr', {}, h('td', {}, `${r.prenom || ''} ${r.nom || ''}`), h('td', {}, r.email), h('td', { class: r.error ? 'err' : '' }, r.error || r.password)))),
-      h('button', { onclick: () => download('comptes.csv', toCSV(l.map((r) => ({ prenom: r.prenom, nom: r.nom, email: r.email, mot_de_passe: r.password || '', erreur: r.error || '' })))) }, 'Télécharger CSV'));
+      h('button', { onclick: () => download('comptes.csv', toCSV(l.map((r) => ({ prenom: r.prenom, nom: r.nom, email: r.email, mot_de_passe: r.password || '', erreur: r.error || '' })))) }, 'Télécharger CSV')];
+    comptes(box, out).catch((x) => res.replaceChildren(h('p', { class: 'err' }, x.message)));
   };
   const cols = [
-    { key: 'nom', label: 'Nom', get: (r) => `${r.nom || ''} ${r.prenom || ''}`.trim() }, { key: 'email', label: 'E-mail', get: (r) => emails[r.id] || '' },
+    { key: 'nom', label: 'Nom', get: (r) => `${r.prenom || ''} ${r.nom || ''}`.trim() }, { key: 'email', label: 'E-mail', get: (r) => emails[r.id] || '' },
     { key: 'role', label: 'Rôle', type: 'select', get: (r) => ROLE[r.role] || r.role },
     { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
     { key: 'act', label: '', sort: false, filter: false, render: (r) => (r.role !== 'eleve' && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer'))) }];

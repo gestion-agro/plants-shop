@@ -95,10 +95,12 @@ function render() {
     const t = Math.max(0, sous() - (+remise.value || 0)); totalEl.textContent = eur(t);
     recu.style.display = paiement === 'especes' ? '' : 'none';
     rendu.textContent = paiement === 'especes' && recu.value !== '' ? (+recu.value >= t ? 'Rendu : ' + eur(+recu.value - t) : 'Manque : ' + eur(t - +recu.value)) : '';
-    go.disabled = !ids.length;
+    go.disabled = !ids.length || t <= 0;
+    if (ids.length && t <= 0) lines.append(h('p', { class: 'err' }, 'Le total est de 0,00 € : réduisez la remise pour pouvoir encaisser.'));
   }
   async function encaisser() {
     msg.textContent = ''; if (!Object.keys(ticket).length) return;
+    if (Math.max(0, sous() - (+remise.value || 0)) <= 0) { msg.textContent = 'Le total est de 0,00 € : réduisez la remise.'; return; }
     const avant = JSON.stringify(ticket); await refresh();
     if (JSON.stringify(ticket) !== avant) { msg.textContent = 'Des produits ne sont plus disponibles (masqués ou stock modifié) : le ticket a été mis à jour. Vérifiez puis encaissez de nouveau.'; return; }
     const ids = Object.keys(ticket); if (!ids.length) return;
