@@ -457,7 +457,8 @@ async function structureView(box) {
   const CH = [['nom', 'Nom de la structure', 'lae'], ['forme', 'Forme juridique (SAS, SARL, SCOP…)', 'e'], ['adresse', 'Adresse', 'lae'], ['email', 'E-mail de contact', 'lae'], ['telephone', 'Téléphone', 'lae'],
     ['representant', 'Directeur·rice de la publication (chef d’établissement, président·e ou gérant·e)', 'lae'], ['siret', 'SIRET', 'ae'], ['rna', 'N° RNA (association)', 'a'], ['tva', 'N° de TVA ou « non assujettie »', 'e'],
     ['capital', 'Capital social', 'e'], ['rcs', 'Ville du RCS', 'e'], ['mediateur', 'Médiateur de la consommation (nom et coordonnées)', 'lae'], ['assurance', 'Assurance responsabilité civile', 'lae'],
-    ['equipe', 'Présentation de l’équipe (affichée dans les mentions)', 'lae'], ['partenaire', 'Établissement partenaire (laisser vide si aucun)', 'ae'], ['conservation', 'Durée de conservation des données', 'lae']];
+    ['equipe', 'Présentation de l’équipe (affichée dans les mentions)', 'lae'], ['partenaire', 'Établissement partenaire (laisser vide si aucun)', 'ae'], ['conservation', 'Durée de conservation des données', 'lae'],
+    ['hebergement', 'Région d’hébergement Supabase (ex. UE – Francfort)', 'lae'], ['prix', 'Mention sur les prix (ex. « Prix TTC » ou « Non soumis à TVA »)', 'lae'], ['transfert', 'Garanties de transfert hors UE (ex. clauses contractuelles types)', 'lae']];
   const type = h('select', {}, h('option', { value: 'lycee' }, 'Le lycée (les paiements entrent par le lycée)'), h('option', { value: 'association' }, 'Une association'), h('option', { value: 'entreprise' }, 'Une entreprise'));
   type.value = S.type || 'lycee';
   const inputs = Object.fromEntries(CH.map(([k]) => [k, h('input', { value: S[k] || '', maxlength: 300 })]));
@@ -475,6 +476,6 @@ async function structureView(box) {
     msg.className = 'ok'; msg.textContent = 'Enregistré. Les mentions légales, la case de consentement et les e-mails utilisent ces informations.';
   } }, 'Enregistrer');
   box.replaceChildren(h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Structure qui vend les plants'),
-    h('p', { class: 'mut' }, 'Aujourd’hui l’argent entre par le lycée. Quand une association ou une entreprise sera créée, changez le type et remplissez ses informations : tout le site s’adapte (mentions légales, consentement client, signature des e-mails).'),
+    h('p', { class: 'mut' }, 'Aujourd’hui l’argent entre par le lycée. Les mentions légales sont un texte type : faites-les relire par la direction ou un juriste avant l’ouverture au public. Quand une association ou une entreprise sera créée, changez le type et remplissez ses informations : tout le site s’adapte (mentions légales, consentement client, signature des e-mails).'),
     h('label', {}, 'Qui vend ?', type), grid, h('div', { class: 'bar', style: 'margin-top:12px;align-items:center' }, save, h('a', { href: 'mentions.html', target: '_blank' }, 'Voir les mentions légales')), msg));
 }
