@@ -123,3 +123,28 @@ function openCart() {
   document.getElementById('dlg').showModal();
 }
 save(); load();
+
+// ---- Post-it « mot des élèves » : lu par tout le monde, modifiable par les comptes du lycée connectés ----
+(async function mot() {
+  const box = document.getElementById('mot'), tx = document.getElementById('mot-t'), sg = document.getElementById('mot-s');
+  const show = (m) => { if (m && m.texte) { tx.textContent = m.texte; sg.textContent = m.signature ? '— ' + m.signature : ''; } };
+  try { const { data } = await sb.rpc('lire_mot'); show(data); } catch {}
+  let staff = false; try { const { data } = await sb.rpc('is_staff'); staff = data === true; } catch {}
+  if (!staff) return;
+  const body = box.querySelector('div');
+  const btn = h('button', { type: 'button', class: 'edit', onclick: edit }, '✏️ Modifier ce message');
+  body.append(btn);
+  function edit() {
+    const t = h('textarea', { rows: 4, maxlength: 400, 'aria-label': 'Message' }), s = h('input', { maxlength: 60, 'aria-label': 'Signature' });
+    t.value = tx.textContent; s.value = sg.textContent.replace(/^— /, '');
+    const err = h('span', { class: 'err' });
+    const save = h('button', { type: 'button', class: 'pri', onclick: async () => {
+      save.disabled = true; err.textContent = '';
+      const { error } = await sb.rpc('modifier_mot', { p_texte: t.value, p_signature: s.value });
+      if (error) { err.textContent = error.message; save.disabled = false; return; }
+      show({ texte: t.value.trim(), signature: s.value.trim() }); body.replaceChildren(tx, sg, btn);
+    } }, 'Enregistrer');
+    body.replaceChildren(t, s, h('div', { class: 'acts' }, save, h('button', { type: 'button', onclick: () => body.replaceChildren(tx, sg, btn) }, 'Annuler'), err));
+    t.focus();
+  }
+})();
