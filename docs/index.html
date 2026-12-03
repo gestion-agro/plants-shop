@@ -2,9 +2,18 @@
 <title>Plants du lycée</title><link rel="stylesheet" href="css/style.css"></head><body>
 <header><h1 id="titre">Plants</h1><a href="admin.html">Espace lycée</a></header>
 <main>
-  <section class="hero"><h2>Des plants cultivés par les élèves du lycée</h2><p>Réservez en ligne, payez et récupérez vos plants sur place, au point de retrait et à la date de votre choix.</p><div class="steps"><span>1 · Choisissez vos plants</span><span>2 · Réservez</span><span>3 · Retirez et payez sur place</span></div></section>
-  <div class="bar"><input id="q" type="search" placeholder="Rechercher un plant…"><select id="cat"><option value="">Toutes catégories</option></select></div>
-  <div id="liste" class="grid"></div><p id="vide" class="mut" hidden>Aucun produit disponible.</p>
+  <section class="hero">
+    <div>
+      <h2>Des plants élevés par les élèves, prêts pour votre jardin</h2>
+      <p class="lead">Tomates, fleurs, aromatiques : tout est semé, repiqué et arrosé au lycée. Réservez en ligne, vous réglez sur place au retrait.</p>
+      <ol class="steps"><li>Choisissez vos plants</li><li>Réservez en ligne</li><li>Retirez et payez sur place</li></ol>
+    </div>
+    <svg viewBox="0 0 200 220" role="img" aria-label="Jeune plant en pot"><ellipse cx="100" cy="206" rx="60" ry="8" fill="#22301f" opacity=".12"/><path d="M52 130h96l-12 72a8 8 0 0 1-8 6H72a8 8 0 0 1-8-6z" fill="#c9733f"/><rect x="46" y="120" width="108" height="20" rx="6" fill="#d98550"/><path d="M100 120V62" stroke="#2d6a44" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M100 88C70 90 52 70 50 46c28-2 48 12 50 42z" fill="#4d9a5f"/><path d="M100 70c0-28 18-46 46-48 2 26-14 46-46 48z" fill="#2d6a44"/><circle cx="150" cy="40" r="14" fill="#f2c14e"/></svg>
+  </section>
+  <aside class="mot"><span class="em" aria-hidden="true">🌱</span><p>Chaque plant est suivi par les élèves de la section production végétale. Si une variété manque à la préparation, on vous propose un plant du même prix.<small>— les élèves du lycée</small></p></aside>
+  <div class="bar"><input id="q" type="search" placeholder="Rechercher une tomate, un basilic…" aria-label="Rechercher un plant"></div>
+  <div id="cats" class="cats" role="group" aria-label="Catégories"></div>
+  <div id="liste" class="grid"></div><p id="vide" class="mut" hidden>Aucun plant ne correspond. Essayez un autre mot ou une autre catégorie.</p>
 </main>
 <footer style="text-align:center;padding:16px"><a href="mentions.html">Mentions légales et données personnelles</a></footer>
 <button id="cartbtn" class="pri">🛒 Panier (<span id="n">0</span>)</button>

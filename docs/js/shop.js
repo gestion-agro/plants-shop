@@ -4,42 +4,55 @@ let cart = {}; try { cart = JSON.parse(localStorage.getItem('cart') || '{}'); } 
 const save = () => { try { localStorage.setItem('cart', JSON.stringify(cart)); } catch {} document.getElementById('n').textContent = Object.values(cart).reduce((a, b) => a + b, 0); };
 const ICON = { 'maraîcher': '🍅', 'fleurs': '🌸', 'aromatiques': '🌿' };
 
+let cat = '';
 async function load() {
   const { data, error } = await sb.from('produits').select('*').eq('actif', true).order('categorie').order('nom');
   if (error) { document.getElementById('liste').append(h('p', { class: 'err' }, 'Chargement impossible : ' + error.message)); return; }
   produits = data;
   const cats = [...new Set(produits.map((p) => p.categorie))];
-  const sel = document.getElementById('cat'), cur = sel.value;
-  sel.replaceChildren(h('option', { value: '' }, 'Toutes catégories'), ...cats.map((c) => h('option', { value: c }, c))); sel.value = cats.includes(cur) ? cur : '';
+  if (!cats.includes(cat)) cat = '';
+  load2(cats);
+}
+function load2(cats) {
+  const box = document.getElementById('cats');
+  const mk = (v, label) => h('button', { type: 'button', class: cat === v ? 'on' : '', 'aria-pressed': String(cat === v), onclick: () => { cat = v; load2(cats); } }, label);
+  box.replaceChildren(mk('', 'Tout'), ...cats.map((c) => mk(c, (ICON[c.toLowerCase()] || '🌱') + ' ' + c.charAt(0).toUpperCase() + c.slice(1))));
   render();
 }
 function render() {
-  const q = document.getElementById('q').value.toLowerCase(), cat = document.getElementById('cat').value;
+  const q = document.getElementById('q').value.toLowerCase();
   const l = produits.filter((p) => (!cat || p.categorie === cat) && (p.nom + ' ' + (p.variete || '')).toLowerCase().includes(q));
   const box = document.getElementById('liste'); box.replaceChildren();
   document.getElementById('vide').hidden = l.length > 0;
   for (const p of l) {
-    const ep = p.stock <= 0;
-    box.append(h('div', { class: 'card' },
-      p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy', onerror: (e) => e.target.replaceWith(h('div', { class: 'ph' }, ICON[p.categorie.toLowerCase()] || '🌱')) }) : h('div', { class: 'ph' }, ICON[p.categorie.toLowerCase()] || '🌱'),
-      h('span', { class: 'tag' }, p.categorie),
-      h('b', {}, p.nom), p.variete && h('span', { class: 'mut' }, 'Variété : ' + p.variete), p.description && h('span', { class: 'mut desc' }, p.description),
-      h('span', { class: 'price' }, eur(p.prix)),
-      h('span', { class: ep ? 'err' : 'mut' }, ep ? 'Épuisé' : p.stock <= 10 ? `Plus que ${p.stock}` : 'En stock'),
-      ep ? null : addRow(p)));
+    const ep = p.stock <= 0, ic = ICON[p.categorie.toLowerCase()] || '🌱';
+    box.append(h('div', { class: 'card', 'data-cat': p.categorie.toLowerCase() },
+      p.image_url ? h('img', { src: p.image_url, alt: p.nom, loading: 'lazy', onerror: (e) => e.target.replaceWith(h('div', { class: 'ph' }, ic)) }) : h('div', { class: 'ph' }, ic),
+      h('div', { class: 'body' },
+        h('span', { class: 'tag' }, p.categorie),
+        h('span', { class: 'nom' }, p.nom),
+        p.variete && h('span', { class: 'var' }, p.variete),
+        p.description && h('span', { class: 'mut desc' }, p.description),
+        h('div', { class: 'row' }, h('span', { class: 'price' }, eur(p.prix)),
+          h('span', { class: ep ? 'err' : p.stock <= 10 ? 'stock-low' : 'mut' }, ep ? 'Épuisé' : p.stock <= 10 ? `Plus que ${p.stock}` : 'Disponible')),
+        ep ? null : addRow(p))));
   }
 }
 function addRow(p) {
-  const qty = h('input', { type: 'number', min: 1, max: p.stock, value: 1, 'aria-label': 'Quantité', style: 'width:70px' });
+  const qty = h('input', { type: 'number', min: 1, max: p.stock, value: 1, 'aria-label': 'Quantité' });
+  const clamp = (v) => Math.max(1, Math.min(v, p.stock));
+  const stp = h('div', { class: 'step' },
+    h('button', { type: 'button', 'aria-label': 'Moins', onclick: () => { qty.value = clamp((parseInt(qty.value) || 1) - 1); } }, '−'), qty,
+    h('button', { type: 'button', 'aria-label': 'Plus', onclick: () => { qty.value = clamp((parseInt(qty.value) || 1) + 1); } }, '+'));
   const btn = h('button', { class: 'pri add', onclick: () => {
-    const q = Math.max(1, Math.min(parseInt(qty.value) || 1, p.stock));
+    const q = clamp(parseInt(qty.value) || 1);
     const deja = cart[p.id] || 0, total = Math.min(deja + q, p.stock);
     cart[p.id] = total; save(); qty.value = 1;
     toast(total === deja ? `Stock maximum atteint (${p.stock})` : `✔ ${total - deja} × ${p.nom} ajouté (panier : ${total})`);
-    btn.classList.add('done'); btn.textContent = '✔ Ajouté'; setTimeout(() => { btn.classList.remove('done'); btn.textContent = 'Ajouter'; }, 900);
+    btn.classList.add('done'); btn.textContent = '✔ Ajouté'; setTimeout(() => { btn.classList.remove('done'); btn.textContent = 'Ajouter au panier'; }, 900);
     const cb = document.getElementById('cartbtn'); cb.classList.remove('bump'); void cb.offsetWidth; cb.classList.add('bump');
-  } }, 'Ajouter');
-  return h('div', { class: 'bar', style: 'margin:0' }, qty, btn);
+  } }, 'Ajouter au panier');
+  return h('div', {}, h('div', { class: 'row' }, h('span', { class: 'mut' }, 'Quantité'), stp), btn);
 }
 let toastT;
 function toast(msg) {
@@ -47,7 +60,6 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800);
 }
 document.getElementById('q').addEventListener('input', render);
-document.getElementById('cat').addEventListener('change', render);
 
 // retire du panier les produits devenus indisponibles (masqués / épuisés) et limite aux stocks actuels
 function nettoiePanier() {
