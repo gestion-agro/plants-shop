@@ -319,15 +319,15 @@ async function stock(box) {
 // ---------- RETRAITS (canal + date) ----------
 async function creneauxView(box) {
   const canaux = must(await sb.from('canaux').select('*').order('nom'));
-  const rows = must(await sb.from('creneaux').select('id,date,libelle,capacite,actif,prive,canaux(nom)').order('date', { ascending: false }).limit(100));
+  const rows = must(await sb.from('creneaux').select('id,date,heure_debut,heure_fin,libelle,capacite,actif,prive,canaux(nom)').order('date', { ascending: false }).limit(100));
   const f = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f));
-    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null, prive: !!d.prive }); if (error) alert(error.message); else show(); } },
+    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null, prive: !!d.prive, heure_debut: d.hd || null, heure_fin: d.hf || null }); if (error) alert(error.message); else show(); } },
     h('h3', {}, 'Nouveau retrait'), h('div', { class: 'cols' }, h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
-      h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { name: 'prive', type: 'checkbox' }), 'Vente privée (visible uniquement avec un lien, ex. CSE)'), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
-  box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Canal', 'Nom', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
-    rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, r.canaux.nom), h('td', {}, (r.libelle || '') + (r.prive ? ' 🔒 privée' : '')), h('td', {}, r.capacite ?? '∞'),
+      h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Heure de début (facultatif)', h('input', { name: 'hd', type: 'time' })), h('label', {}, 'Heure de fin (facultatif)', h('input', { name: 'hf', type: 'time' })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { name: 'prive', type: 'checkbox' }), 'Vente privée (visible uniquement avec un lien, ex. CSE)'), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
+  box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Heure', 'Canal', 'Nom', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
+    rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, r.heure_debut ? r.heure_debut.slice(0, 5) + (r.heure_fin ? '–' + r.heure_fin.slice(0, 5) : '') : ''), h('td', {}, r.canaux.nom), h('td', {}, (r.libelle || '') + (r.prive ? ' 🔒 privée' : '')), h('td', {}, r.capacite ?? '∞'),
       h('td', {}, h('input', { type: 'checkbox', checked: r.actif, onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } })),
-      h('td', {}, r.prive && h('button', { onclick: () => lienPrive(r.id) }, 'Copier le lien'), estProf() && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ?')) return; const { error } = await sb.from('creneaux').delete().eq('id', r.id); if (error) alert('Impossible (des commandes existent ?) : ' + error.message); else show(); } }, 'Suppr.')))))));
+      h('td', {}, r.prive && h('button', { onclick: () => lienPrive(r.id) }, 'Copier le lien'), estProf() && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ce retrait ?')) return; const { error } = await sb.rpc('supprimer_retrait', { p_id: r.id }); if (error) alert(error.message); else show(); } }, 'Suppr.')))))));
 }
 
 // ---------- CLIENTS (profs + élèves) ----------
