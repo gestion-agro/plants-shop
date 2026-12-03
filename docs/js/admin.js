@@ -1,5 +1,7 @@
 const app = document.getElementById('app');
 let me = null, tab = 'commandes';
+const estAdmin = () => me.role === 'admin', estProf = () => me.role === 'prof' || me.role === 'admin';
+const ROLE = { admin: 'administrateur', prof: 'professeur', eleve: 'élève' };
 const STAT = { en_attente: 'En attente', validee: 'Validée', preparee: 'Préparée', retiree: 'Retirée', annulee: 'Annulée' };
 
 async function start() {
@@ -7,7 +9,7 @@ async function start() {
   if (!session) return loginView();
   const { data: p } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
   if (!p || !p.actif) { app.replaceChildren(h('p', { class: 'err' }, 'Compte non autorisé ou désactivé. Contactez un professeur.')); document.getElementById('out').hidden = false; return; }
-  me = p; document.getElementById('who').textContent = `${p.prenom} ${p.nom} (${p.role})`; document.getElementById('out').hidden = false; addAccountButton();
+  me = p; document.getElementById('who').textContent = `${p.prenom} ${p.nom} (${ROLE[p.role] || p.role})`; document.getElementById('out').hidden = false; addAccountButton();
   show();
 }
 document.getElementById('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
@@ -28,7 +30,7 @@ async function show() {
   const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', me.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
   if (pend && pend.length) { app.replaceChildren(body); return prepScreen(body, pend[0]).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message))); }
   const tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
-  if (me.role === 'prof') tabs.push(['comptes', 'Comptes'], ['campagne', 'Fin de campagne']);
+  if (estProf()) tabs.push(['comptes', 'Comptes'], ['campagne', 'Fin de campagne']);
   app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; show(); } }, l))), body);
   ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, campagne })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
 }
@@ -61,7 +63,7 @@ async function commandes(box) {
           r.statut === 'validee' && !enCours(r) && h('button', { class: 'pri', onclick: () => preparer(r) }, 'Préparer'),
           enCours(r) && r.prepare_par !== me.id && h('button', { disabled: true }, 'En préparation'),
           enCours(r) && r.prepare_par === me.id && h('button', { class: 'pri', onclick: () => show() }, 'Reprendre ma préparation'),
-          enCours(r) && me.role === 'prof' && h('button', { class: 'bad', onclick: () => confirm(`Libérer la préparation de ${qui(r)} ?`) && liberer(r) }, 'Libérer'),
+          enCours(r) && estProf() && h('button', { class: 'bad', onclick: () => confirm(`Libérer la préparation de ${qui(r)} ?`) && liberer(r) }, 'Libérer'),
           r.statut === 'preparee' && h('button', { class: 'pri', onclick: () => retirer(r) }, 'Retirée + payée'),
           r.statut === 'retiree' && r.moyen_paiement === 'virement' && !r.paye && h('button', { class: 'pri', onclick: () => virementRecu(r) }, 'Virement reçu'),
           ['en_attente', 'validee', 'preparee'].includes(r.statut) && h('button', { class: 'bad', onclick: () => confirm('Annuler la commande ? Le stock sera remis à jour.') && act(r, 'annulee') }, 'Annuler'))))));
@@ -136,7 +138,7 @@ async function prepScreen(box, pend) {
         h('tr', {}, h('td', { colspan: 3 }, h('b', {}, 'Total de la commande : ' + eur(L.reduce((a, l) => a + l.quantite * l.prix, 0)))), h('td', { colspan: 4 }, 'Total final à encaisser : ', totalEl)))),
       h('p', { class: 'mut' }, 'Comptez les plants un par un et saisissez le nombre exact pour chaque ligne. S\'il en manque, saisissez ce qui est réellement présent : la commande sera ajustée (le client ne paie que ce qui est livré, remplacements compris).'),
       h('label', {}, 'Commentaire', com), msg,
-      h('div', { class: 'bar', style: 'margin-top:10px;align-items:center' }, fin, me.role === 'prof' && lib)));
+      h('div', { class: 'bar', style: 'margin-top:10px;align-items:center' }, fin, estProf() && lib)));
   check();
 }
 
@@ -288,7 +290,7 @@ async function produitsView(box) {
     { key: 'categorie', label: 'Catégorie', type: 'select' },
     { key: 'prix', label: 'Prix €', type: 'num', render: (p) => h('input', { type: 'number', step: '0.01', value: p.prix, style: 'width:90px', onchange: async (e) => { const { error } = await sb.from('produits').update({ prix: +e.target.value }).eq('id', p.id); if (error) alert(error.message); else p.prix = +e.target.value; } }) },
     { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: visibleBox },
-    { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), me.role === 'prof' && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
+    { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), estProf() && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
   box.replaceChildren(h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Nouveau produit')), f),
     h('div', { class: 'bar' }, h('button', { onclick: modele }, 'Télécharger le modèle Excel'), h('button', { onclick: () => imp.click() }, 'Importer (Excel ou CSV)'), imp,
       h('button', { onclick: () => download('produits.csv', toCSV(rows.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, prix: p.prix, stock: p.stock, description: p.description, photo: p.image_url, visible: p.actif ? 'oui' : 'non' })))) }, 'Exporter CSV')),
@@ -325,16 +327,16 @@ async function creneauxView(box) {
   box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Canal', 'Nom', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
     rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, r.canaux.nom), h('td', {}, r.libelle || ''), h('td', {}, r.capacite ?? '∞'),
       h('td', {}, h('input', { type: 'checkbox', checked: r.actif, onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } })),
-      h('td', {}, me.role === 'prof' && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ?')) return; const { error } = await sb.from('creneaux').delete().eq('id', r.id); if (error) alert('Impossible (des commandes existent ?) : ' + error.message); else show(); } }, 'Suppr.')))))));
+      h('td', {}, estProf() && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ?')) return; const { error } = await sb.from('creneaux').delete().eq('id', r.id); if (error) alert('Impossible (des commandes existent ?) : ' + error.message); else show(); } }, 'Suppr.')))))));
 }
 
 // ---------- CLIENTS (profs + élèves) ----------
 async function clients(box) {
   const rows = must(await sb.from('clients').select('*').order('created_at', { ascending: false }));
   const q = h('input', { type: 'search', placeholder: 'Rechercher…' }); const out = h('div', { class: 'scroll' });
-  const draw = () => { const s = q.value.toLowerCase(); out.replaceChildren(h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Tél', 'Âge', 'CSP', me.role === 'prof' ? '' : null].filter((x) => x !== null).map((x) => h('th', {}, x))),
+  const draw = () => { const s = q.value.toLowerCase(); out.replaceChildren(h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Tél', 'Âge', 'CSP', estProf() ? '' : null].filter((x) => x !== null).map((x) => h('th', {}, x))),
     rows.filter((c) => Object.values(c).join(' ').toLowerCase().includes(s)).map((c) => h('tr', {}, h('td', {}, `${c.prenom} ${c.nom}`), h('td', {}, c.email), h('td', {}, c.tel || ''), h('td', {}, c.age ?? ''), h('td', {}, c.csp || ''),
-      me.role === 'prof' && h('td', {}, h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer cette fiche (RGPD) ?')) return; const { error } = await sb.from('clients').delete().eq('id', c.id); if (error) alert('Impossible : le client a des commandes (annulez-les/anonymisez).'); else show(); } }, 'Suppr.')))))); };
+      estProf() && h('td', {}, h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer cette fiche (RGPD) ?')) return; const { error } = await sb.from('clients').delete().eq('id', c.id); if (error) alert('Impossible : le client a des commandes (annulez-les/anonymisez).'); else show(); } }, 'Suppr.')))))); };
   q.oninput = draw; draw();
   box.replaceChildren(h('div', { class: 'bar' }, q, h('button', { onclick: () => download('clients.csv', toCSV(rows.map(({ id, consentement, ...r }) => r))) }, 'Exporter CSV')), out);
 }
@@ -359,7 +361,7 @@ function dialogue(titre, contenu, actions) {
 }
 function editCompte(r, email) {
   const prenom = h('input', { value: r.prenom || '' }), nom = h('input', { value: r.nom || '' }), mail = h('input', { type: 'email', value: email || '' }),
-    role = h('select', { disabled: r.id === me.id }, h('option', { value: 'eleve', selected: r.role === 'eleve' }, 'Élève'), h('option', { value: 'prof', selected: r.role === 'prof' }, 'Professeur')), msg = h('p', { class: 'err' });
+    role = h('select', { disabled: r.id === me.id || !estAdmin() }, h('option', { value: 'eleve', selected: r.role === 'eleve' }, 'Élève'), h('option', { value: 'prof', selected: r.role === 'prof' }, 'Professeur'), h('option', { value: 'admin', selected: r.role === 'admin' }, 'Administrateur')), msg = h('p', { class: 'err' });
   dialogue(`Modifier ${r.prenom} ${r.nom}`, h('div', {}, h('label', {}, 'Prénom', prenom), h('label', {}, 'Nom', nom), h('label', {}, 'E-mail (identifiant de connexion)', mail), h('label', {}, 'Rôle', role), msg),
     (close) => h('button', { class: 'pri', onclick: async (e) => { e.target.disabled = true; msg.textContent = '';
       try { await gerer({ action: 'update', user_id: r.id, prenom: prenom.value, nom: nom.value, email: mail.value, role: role.value }); close(); show(); } catch (x) { msg.textContent = x.message; e.target.disabled = false; } } }, 'Enregistrer'));
@@ -379,7 +381,7 @@ async function comptes(box) {
   const rows = must(await sb.from('profiles').select('*').order('role').order('nom'));
   let emails = {}, emailErr = ''; try { emails = (await gerer({ action: 'list' })).emails || {}; } catch (x) { emailErr = 'E-mails indisponibles (fonction manage-user non déployée ?) : ' + x.message; }
   const ta = h('textarea', { rows: 6, style: 'width:100%', placeholder: 'Un élève par ligne :\nprénom;nom;email\nLéa;Martin;lea.martin@exemple.fr' });
-  const role = h('select', {}, h('option', { value: 'eleve' }, 'Élèves'), h('option', { value: 'prof' }, 'Professeurs'));
+  const role = h('select', {}, h('option', { value: 'eleve' }, 'Élèves'), h('option', { value: 'prof' }, 'Professeurs'), estAdmin() && h('option', { value: 'admin' }, 'Administrateurs'));
   const res = h('div');
   const go = async () => {
     const users = ta.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [prenom, nom, email] = l.split(/[;,\t]/).map((x) => x.trim()); return { prenom, nom, email, role: role.value }; });
@@ -393,9 +395,9 @@ async function comptes(box) {
   };
   const cols = [
     { key: 'nom', label: 'Nom', get: (r) => `${r.nom || ''} ${r.prenom || ''}`.trim() }, { key: 'email', label: 'E-mail', get: (r) => emails[r.id] || '' },
-    { key: 'role', label: 'Rôle', type: 'select', get: (r) => (r.role === 'prof' ? 'prof' : 'élève') },
+    { key: 'role', label: 'Rôle', type: 'select', get: (r) => ROLE[r.role] || r.role },
     { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
-    { key: 'act', label: '', sort: false, filter: false, render: (r) => h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer')) }];
+    { key: 'act', label: '', sort: false, filter: false, render: (r) => (r.role !== 'eleve' && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
   box.replaceChildren(h('div', { class: 'panel' }, h('h3', {}, 'Créer des comptes en lot'), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
     emailErr && h('p', { class: 'err' }, emailErr), dataTable('comptes', cols, rows));
 }

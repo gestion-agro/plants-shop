@@ -125,7 +125,7 @@ function render() {
     const tot = rows.reduce((a, v) => a + Number(v.total), 0);
     resumeBox.replaceChildren(h('h3', { style: 'margin-top:0' }, 'Ventes du jour'), h('p', {}, `${rows.length} vente(s) — `, h('b', {}, eur(tot)), ' — ', Object.entries(PAY).map(([k, v]) => `${v} ${eur(by[k] || 0)}`).join(' · ')),
       h('div', { class: 'scroll' }, h('table', {}, rows.slice(0, 12).map((v) => h('tr', {}, h('td', {}, new Date(v.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })), h('td', {}, v.profiles?.prenom || ''), h('td', {}, PAY[v.paiement] || v.paiement), h('td', {}, eur(v.total)),
-        h('td', {}, me.role === 'prof' && h('button', { class: 'bad', onclick: async () => { if (!confirm('Annuler cette vente et remettre le stock ?')) return; const { error } = await sb.rpc('annuler_vente_caisse', { p_id: v.id }); if (error) alert(error.message); else { await loadProduits(); drawNav(); drawGrid(); resume(); } } }, 'Annuler')))))));
+        h('td', {}, (me.role === 'prof' || me.role === 'admin') && h('button', { class: 'bad', onclick: async () => { if (!confirm('Annuler cette vente et remettre le stock ?')) return; const { error } = await sb.rpc('annuler_vente_caisse', { p_id: v.id }); if (error) alert(error.message); else { await loadProduits(); drawNav(); drawGrid(); resume(); } } }, 'Annuler')))))));
   };
   const dlg = h('dialog', {}, resumeBox, h('div', { class: 'bar', style: 'margin-top:10px' }, h('button', { onclick: () => dlg.close() }, 'Fermer')));
   const q = h('input', { type: 'search', placeholder: 'Rechercher un produit…', style: 'flex:1', oninput: (e) => { recherche = e.target.value.toLowerCase(); drawNav(); drawGrid(); } });
