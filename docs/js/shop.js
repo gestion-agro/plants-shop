@@ -74,6 +74,17 @@ function nettoiePanier() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.getElementById('dlg').open) load(); });
 setInterval(() => { if (!document.hidden && !document.getElementById('dlg').open) load(); }, 60000);
+// ---- Vente privée (lien ?vente=...) : un seul retrait possible, choisi à la place du client ----
+let vente = null;
+const VP = (new URLSearchParams(location.search).get('vente') || '').trim();
+(async function () {
+  if (!/^[0-9a-f-]{36}$/i.test(VP)) return;
+  const { data } = await sb.rpc('lire_vente_privee', { p_id: VP });
+  const b = h('aside', { class: 'vp' });
+  if (data) { vente = data; b.append(h('b', {}, 'Vente privée' + (data.libelle ? ' – ' + data.libelle : '')), h('span', {}, ` Retrait le ${dfr(data.date)}. Vos plants seront préparés pour cette date.`)); }
+  else { b.classList.add('off'); b.append(h('b', {}, 'Ce lien de vente privée n’est plus valide.'), h('span', {}, ' Vous pouvez réserver depuis la boutique ci-dessous.')); }
+  document.querySelector('main').prepend(b);
+})();
 document.getElementById('cartbtn').addEventListener('click', async () => {
   await load(); const retires = nettoiePanier();
   const { data, error } = await sb.from('creneaux').select('id,date,libelle,capacite,canaux(nom)').eq('actif', true).order('date');
@@ -97,8 +108,8 @@ function openCart() {
       h('td', {}, h('input', { type: 'number', min: 0, max: p.stock, value: q, style: 'width:70px', onchange: (e) => { const v = Math.max(0, Math.min(+e.target.value || 0, p.stock)); if (v) cart[p.id] = v; else delete cart[p.id]; save(); openCart(); } })),
       h('td', {}, eur(p.prix * q))))),
     h('p', {}, h('b', {}, 'Total : ' + eur(total)), ' — paiement sur place (espèces ou carte bancaire ; virement pour les CSE ; chèques non acceptés)'),
-    h('label', {}, 'Canal et date de retrait', sel),
-    creneauxErr ? h('p', { class: 'err' }, 'Retraits non chargés : ' + creneauxErr) : !creneaux.length ? h('p', { class: 'err' }, 'Aucun retrait n\'est ouvert pour le moment. Revenez bientôt !') : '',
+    vente ? h('p', {}, h('b', {}, 'Retrait : '), `${vente.canal}${vente.libelle ? ' – ' + vente.libelle : ''} — ${dfr(vente.date)}`, h('input', { type: 'hidden', name: 'creneau', value: vente.id })) : h('label', {}, 'Canal et date de retrait', sel),
+    vente ? '' : creneauxErr ? h('p', { class: 'err' }, 'Retraits non chargés : ' + creneauxErr) : !creneaux.length ? h('p', { class: 'err' }, 'Aucun retrait n\'est ouvert pour le moment. Revenez bientôt !') : '',
     h('div', { class: 'cols' }, I('Prénom', 'prenom', { required: true, autocomplete: 'given-name' }), I('Nom', 'nom', { required: true, autocomplete: 'family-name' }),
       I('E-mail', 'email', { type: 'email', required: true, autocomplete: 'email' }), I('Téléphone', 'tel', { type: 'tel', autocomplete: 'tel' }),
       I('Âge', 'age', { type: 'number', min: 5, max: 120 }),
