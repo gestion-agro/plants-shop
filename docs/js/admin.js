@@ -30,9 +30,9 @@ async function show() {
   const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', me.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
   if (pend && pend.length) { app.replaceChildren(body); return prepScreen(body, pend[0]).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message))); }
   const tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
-  if (estProf()) tabs.push(['comptes', 'Comptes'], ['campagne', 'Fin de campagne']);
+  if (estProf()) tabs.push(['comptes', 'Comptes'], ['structure', 'Structure'], ['campagne', 'Fin de campagne']);
   app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; show(); } }, l))), body);
-  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, campagne })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
+  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, structure: structureView, campagne })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
 }
 const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
 
@@ -450,3 +450,31 @@ async function campagne(box) {
     sortie);
 }
 start();
+
+// ---------- STRUCTURE (qui vend : lycée, association ou entreprise) ----------
+async function structureView(box) {
+  const S = must(await sb.rpc('lire_structure')) || {};
+  const CH = [['nom', 'Nom de la structure', 'lae'], ['forme', 'Forme juridique (SAS, SARL, SCOP…)', 'e'], ['adresse', 'Adresse', 'lae'], ['email', 'E-mail de contact', 'lae'], ['telephone', 'Téléphone', 'lae'],
+    ['representant', 'Directeur·rice de la publication (chef d’établissement, président·e ou gérant·e)', 'lae'], ['siret', 'SIRET', 'ae'], ['rna', 'N° RNA (association)', 'a'], ['tva', 'N° de TVA ou « non assujettie »', 'e'],
+    ['capital', 'Capital social', 'e'], ['rcs', 'Ville du RCS', 'e'], ['mediateur', 'Médiateur de la consommation (nom et coordonnées)', 'lae'], ['assurance', 'Assurance responsabilité civile', 'lae'],
+    ['equipe', 'Présentation de l’équipe (affichée dans les mentions)', 'lae'], ['partenaire', 'Établissement partenaire (laisser vide si aucun)', 'ae'], ['conservation', 'Durée de conservation des données', 'lae']];
+  const type = h('select', {}, h('option', { value: 'lycee' }, 'Le lycée (les paiements entrent par le lycée)'), h('option', { value: 'association' }, 'Une association'), h('option', { value: 'entreprise' }, 'Une entreprise'));
+  type.value = S.type || 'lycee';
+  const inputs = Object.fromEntries(CH.map(([k]) => [k, h('input', { value: S[k] || '', maxlength: 300 })]));
+  const t = { lycee: 'l', association: 'a', entreprise: 'e' };
+  const msg = h('p');
+  const grid = h('div', { class: 'cols' });
+  const draw = () => grid.replaceChildren(...CH.filter(([, , w]) => w.includes(t[type.value])).map(([k, l]) => h('label', {}, l, inputs[k])));
+  type.onchange = draw; draw();
+  const save = h('button', { class: 'pri', onclick: async () => {
+    save.disabled = true; msg.className = ''; msg.textContent = '';
+    const p = { type: type.value }; for (const [k] of CH) p[k] = inputs[k].value;
+    const { error } = await sb.rpc('modifier_structure', { p });
+    save.disabled = false;
+    if (error) { msg.className = 'err'; msg.textContent = error.message; return; }
+    msg.className = 'ok'; msg.textContent = 'Enregistré. Les mentions légales, la case de consentement et les e-mails utilisent ces informations.';
+  } }, 'Enregistrer');
+  box.replaceChildren(h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Structure qui vend les plants'),
+    h('p', { class: 'mut' }, 'Aujourd’hui l’argent entre par le lycée. Quand une association ou une entreprise sera créée, changez le type et remplissez ses informations : tout le site s’adapte (mentions légales, consentement client, signature des e-mails).'),
+    h('label', {}, 'Qui vend ?', type), grid, h('div', { class: 'bar', style: 'margin-top:12px;align-items:center' }, save, h('a', { href: 'mentions.html', target: '_blank' }, 'Voir les mentions légales')), msg));
+}

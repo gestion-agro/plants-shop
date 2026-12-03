@@ -4,7 +4,8 @@ let cart = {}; try { cart = JSON.parse(localStorage.getItem('cart') || '{}'); } 
 const save = () => { try { localStorage.setItem('cart', JSON.stringify(cart)); } catch {} document.getElementById('n').textContent = Object.values(cart).reduce((a, b) => a + b, 0); };
 const ICON = { 'maraîcher': '🍅', 'fleurs': '🌸', 'aromatiques': '🌿' };
 
-let cat = '';
+let cat = '', structNom = 'la boutique';
+sb.rpc('lire_structure').then(({ data }) => { if (data && data.nom) structNom = data.nom; });
 async function load() {
   const { data, error } = await sb.from('produits').select('*').eq('actif', true).order('categorie').order('nom');
   if (error) { document.getElementById('liste').append(h('p', { class: 'err' }, 'Chargement impossible : ' + error.message)); return; }
@@ -105,7 +106,7 @@ function openCart() {
         ['Agriculteur exploitant', 'Artisan, commerçant, chef d’entreprise', 'Cadre, profession intellectuelle supérieure', 'Profession intermédiaire', 'Employé', 'Ouvrier', 'Retraité', 'Étudiant / lycéen', 'Sans activité'].map((x) => h('option', { value: x }, x))))),
     h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'subst' }), h('span', {}, 'Si un plant venait à manquer, j’autorise la boutique à le remplacer par un autre plant équivalent (au même prix).')),
     h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'consent', required: true }),
-      h('span', {}, 'J’accepte que mes données (identité, contact, âge, CSP) soient enregistrées par ' + (C.STRUCTURE && C.STRUCTURE.nom ? C.STRUCTURE.nom : 'la boutique') + ' pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment. ', h('a', { href: 'mentions.html', target: '_blank' }, 'En savoir plus'))),
+      h('span', {}, 'J’accepte que mes données (identité, contact, âge, CSP) soient enregistrées par ' + structNom + ' pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment. ', h('a', { href: 'mentions.html', target: '_blank' }, 'En savoir plus'))),
     msg, h('div', { class: 'bar' }, submit, h('button', { value: 'x', formnovalidate: true }, 'Fermer')));
   f.onsubmit = async (e) => {
     if (e.submitter !== submit) return; e.preventDefault(); submit.disabled = true; msg.textContent = '';

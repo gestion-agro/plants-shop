@@ -3,10 +3,12 @@
 <style>main{max-width:760px}h2{margin-top:1.6em}.todo{background:#fff3cd;color:#5c4400;padding:0 4px;border-radius:4px}</style></head><body>
 <header><h1>Mentions légales</h1><a href="index.html">← Retour à la boutique</a></header>
 <main id="m"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="js/config.js"></script>
-<script>
-// Page générée à partir de APP_CONFIG.STRUCTURE : on ne modifie que js/config.js
-const S = (window.APP_CONFIG || {}).STRUCTURE || {}, asso = S.type !== 'entreprise', m = document.getElementById('m');
+<script>(async () => {
+// Page générée à partir de la fiche « Structure » (espace lycée > Structure), modifiable par les professeurs
+let S = {}; try { const C = window.APP_CONFIG; const { data } = await window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY).rpc('lire_structure'); S = data || {}; } catch {}
+const ent = S.type === 'entreprise', asso = S.type === 'association', lyc = !ent && !asso, m = document.getElementById('m');
 const el = (t, a, ...k) => { const e = document.createElement(t); for (const [x, v] of Object.entries(a || {})) e.setAttribute(x, v); for (const c of k.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
 const todo = (t) => el('span', { class: 'todo' }, '[' + t + ']');
 const v = (x, t) => (x && String(x).trim()) ? String(x) : todo(t);
@@ -15,18 +17,20 @@ const mail = el('a', { href: 'mailto:' + (S.email || '') }, S.email || '');
 const todos = [];
 
 H('Éditeur du site');
-P(B(v(S.nom, asso ? 'nom de l’association' : 'nom de l’entreprise')), S.forme ? ' (' + S.forme + ')' : (asso ? ' — association déclarée (loi du 1er juillet 1901)' : ''), el('br'),
-  v(S.adresse, 'adresse du siège'), el('br'), 'Contact : ', S.email ? mail : todo('e-mail'), S.telephone ? ' — ' + S.telephone : '', el('br'),
-  asso ? ['N° RNA : ', v(S.rna, 'RNA (W…)'), ' — SIRET : ', v(S.siret, 'SIRET')] : ['SIRET : ', v(S.siret, 'SIRET'), ' — RCS : ', v(S.rcs, 'ville du RCS'), el('br'), 'Capital : ', v(S.capital, 'capital social'), ' — TVA : ', v(S.tva, 'n° de TVA ou « non assujettie »')],
-  el('br'), asso ? 'Président·e' : 'Gérant·e', ' et directeur·rice de la publication : ', v(S.representant, 'nom'));
+P(B(v(S.nom, 'nom de la structure')), S.forme ? ' (' + S.forme + ')' : (asso ? ' — association déclarée (loi du 1er juillet 1901)' : (lyc ? ' — établissement public local d’enseignement et de formation professionnelle agricoles' : '')), el('br'),
+  v(S.adresse, 'adresse'), el('br'), 'Contact : ', S.email ? mail : todo('e-mail'), S.telephone ? ' — ' + S.telephone : '', el('br'),
+  ent ? ['SIRET : ', v(S.siret, 'SIRET'), ' — RCS : ', v(S.rcs, 'ville du RCS'), el('br'), 'Capital : ', v(S.capital, 'capital social'), ' — TVA : ', v(S.tva, 'n° de TVA ou « non assujettie »'), el('br')]
+      : asso ? ['N° RNA : ', v(S.rna, 'RNA (W…)'), ' — SIRET : ', v(S.siret, 'SIRET'), el('br')] : (S.siret ? ['SIRET : ', S.siret, el('br')] : []),
+  ent ? 'Gérant·e' : asso ? 'Président·e' : 'Chef·fe d’établissement', ' et directeur·rice de la publication : ', v(S.representant, 'nom'));
 if (S.equipe) P(S.equipe);
 if (S.partenaire) P('Établissement partenaire : ', S.partenaire, '. Il met à disposition les moyens pédagogiques du projet mais n’est pas le vendeur : les ventes sont conclues avec ', S.nom || 'la structure ci-dessus', '.');
+if (lyc) P('Les paiements sont encaissés par ', S.nom || 'l’établissement', '.');
 
 H('Hébergement et prestataires techniques');
 m.append(el('ul', {}, el('li', {}, 'Site hébergé par GitHub Pages (GitHub, Inc., États-Unis).'), el('li', {}, 'Base de données et comptes : Supabase ', todo('région choisie, ex. UE – Paris/Francfort'), '.'), el('li', {}, 'Envoi des e-mails de confirmation : Resend (États-Unis).')));
 
 H('Vente de plants');
-P('La commande en ligne est une ', B('réservation sans paiement'), ' : le règlement (espèces, carte bancaire ou, pour les comités d’entreprise, virement) et le retrait ont lieu sur place, au canal et à la date choisis. La réservation est confirmée par e-mail lorsqu’elle est validée par l’équipe. Les chèques ne sont pas acceptés. Les prix sont en euros', asso ? ' ' : ', TTC. ', asso ? todo('préciser si les prix sont TTC ou non soumis à TVA, selon le régime fiscal de l’association') : '');
+P('La commande en ligne est une ', B('réservation sans paiement'), ' : le règlement (espèces, carte bancaire ou, pour les comités d’entreprise, virement) et le retrait ont lieu sur place, au canal et à la date choisis. La réservation est confirmée par e-mail lorsqu’elle est validée par l’équipe. Les chèques ne sont pas acceptés. Les prix sont en euros', ent ? ', TTC. ' : ' ', ent ? '' : todo('préciser si les prix sont TTC ou non soumis à TVA, selon le régime fiscal de la structure'));
 P('Si un plant manque à la préparation, il peut être remplacé par un plant du même prix uniquement si vous l’avez accepté lors de la commande ; sinon le total est ajusté.');
 P(B('Droit de rétractation : '), 'la réservation étant payée et retirée sur place et les plants vivants étant des biens susceptibles de se détériorer rapidement, le droit de rétractation de 14 jours ne s’applique pas (art. L221-28 du Code de la consommation) ', todo('à faire valider'), '. Vous pouvez néanmoins annuler une réservation en nous écrivant avant la date de retrait.');
 P(B('Médiation de la consommation : '), 'en cas de litige, vous pouvez recourir gratuitement au médiateur : ', v(S.mediateur, 'nom et coordonnées du médiateur de la consommation'), '.');
@@ -45,5 +49,5 @@ P(B('Vos droits : '), 'accès, rectification, effacement, opposition, limitation
 H('Cookies et stockage local');
 P('Le site n’utilise aucun cookie de suivi ni outil d’analyse. Le panier est conservé dans le stockage de votre navigateur uniquement pour vous éviter de le ressaisir.');
 
-if (m.querySelector('.todo')) m.prepend(el('p', { class: 'mut' }, 'Les passages surlignés ', todo('comme ceci'), ' sont à compléter dans js/config.js (bloc STRUCTURE) ou à valider avant la mise en ligne.'));
-</script></body></html>
+if (m.querySelector('.todo')) m.prepend(el('p', { class: 'mut' }, 'Les passages surlignés ', todo('comme ceci'), ' sont à compléter dans l’espace lycée (onglet Structure) ou à valider avant la mise en ligne.'));
+})();</script></body></html>
