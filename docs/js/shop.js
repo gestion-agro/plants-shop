@@ -103,9 +103,9 @@ function openCart() {
       I('Âge', 'age', { type: 'number', min: 5, max: 120 }),
       h('label', {}, 'Catégorie socio-professionnelle', h('select', { name: 'csp' }, h('option', { value: '' }, '—'),
         ['Agriculteur exploitant', 'Artisan, commerçant, chef d’entreprise', 'Cadre, profession intellectuelle supérieure', 'Profession intermédiaire', 'Employé', 'Ouvrier', 'Retraité', 'Étudiant / lycéen', 'Sans activité'].map((x) => h('option', { value: x }, x))))),
-    h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'subst' }), h('span', {}, 'Si un plant venait à manquer, j’autorise le lycée à le remplacer par un autre plant équivalent (au même prix).')),
+    h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'subst' }), h('span', {}, 'Si un plant venait à manquer, j’autorise la boutique à le remplacer par un autre plant équivalent (au même prix).')),
     h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'consent', required: true }),
-      h('span', {}, 'J’accepte que mes données (identité, contact, âge, CSP) soient enregistrées par le lycée pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment. ', h('a', { href: 'mentions.html', target: '_blank' }, 'En savoir plus'))),
+      h('span', {}, 'J’accepte que mes données (identité, contact, âge, CSP) soient enregistrées par ' + (C.STRUCTURE && C.STRUCTURE.nom ? C.STRUCTURE.nom : 'la boutique') + ' pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment. ', h('a', { href: 'mentions.html', target: '_blank' }, 'En savoir plus'))),
     msg, h('div', { class: 'bar' }, submit, h('button', { value: 'x', formnovalidate: true }, 'Fermer')));
   f.onsubmit = async (e) => {
     if (e.submitter !== submit) return; e.preventDefault(); submit.disabled = true; msg.textContent = '';
@@ -117,7 +117,7 @@ function openCart() {
       p_creneau: d.creneau, p_lignes: lines.map(([p, q]) => ({ produit_id: p.id, quantite: q })) });
     if (error) { msg.textContent = error.message; submit.disabled = false; return; }
     cart = {}; save();
-    f.replaceChildren(h('h3', { class: 'ok' }, 'Réservation enregistrée ✔'), h('p', {}, 'Vos plants sont réservés. Vous recevrez un e-mail de confirmation dès qu’un élève du lycée aura validé votre commande.'), h('button', { value: 'x' }, 'Fermer'));
+    f.replaceChildren(h('h3', { class: 'ok' }, 'Réservation enregistrée ✔'), h('p', {}, 'Vos plants sont réservés. Vous recevrez un e-mail de confirmation dès qu’un membre de l’équipe aura validé votre commande.'), h('button', { value: 'x' }, 'Fermer'));
     load();
   };
   document.getElementById('dlg').showModal();

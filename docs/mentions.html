@@ -1,36 +1,49 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mentions légales et données personnelles</title><link rel="stylesheet" href="css/style.css">
 <style>main{max-width:760px}h2{margin-top:1.6em}.todo{background:#fff3cd;color:#5c4400;padding:0 4px;border-radius:4px}</style></head><body>
-<header><h1>Mentions légales et données personnelles</h1><a href="index.html">← Retour à la boutique</a></header>
-<main>
-<p class="mut">Les passages surlignés <span class="todo">[comme ceci]</span> sont à compléter ou à valider avec la direction du lycée avant la mise en ligne.</p>
+<header><h1>Mentions légales</h1><a href="index.html">← Retour à la boutique</a></header>
+<main id="m"></main>
+<script src="js/config.js"></script>
+<script>
+// Page générée à partir de APP_CONFIG.STRUCTURE : on ne modifie que js/config.js
+const S = (window.APP_CONFIG || {}).STRUCTURE || {}, asso = S.type !== 'entreprise', m = document.getElementById('m');
+const el = (t, a, ...k) => { const e = document.createElement(t); for (const [x, v] of Object.entries(a || {})) e.setAttribute(x, v); for (const c of k.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
+const todo = (t) => el('span', { class: 'todo' }, '[' + t + ']');
+const v = (x, t) => (x && String(x).trim()) ? String(x) : todo(t);
+const H = (t) => m.append(el('h2', {}, t)), P = (...k) => m.append(el('p', {}, ...k)), B = (t) => el('b', {}, t);
+const mail = el('a', { href: 'mailto:' + (S.email || '') }, S.email || '');
+const todos = [];
 
-<h2>Éditeur du site</h2>
-<p>Lycée Terre d'Horizon — projet pédagogique de production de plants.<br>
-1414, chemin de Rosey Ouest, BP 224, 26105 Romans-sur-Isère.<br>
-Contact : <a href="mailto:vente-plants@terre-horizon.fr">vente-plants@terre-horizon.fr</a><br>
-Directeur de la publication : <span class="todo">[nom du/de la directeur·rice ou du chef d'établissement]</span></p>
+H('Éditeur du site');
+P(B(v(S.nom, asso ? 'nom de l’association' : 'nom de l’entreprise')), S.forme ? ' (' + S.forme + ')' : (asso ? ' — association déclarée (loi du 1er juillet 1901)' : ''), el('br'),
+  v(S.adresse, 'adresse du siège'), el('br'), 'Contact : ', S.email ? mail : todo('e-mail'), S.telephone ? ' — ' + S.telephone : '', el('br'),
+  asso ? ['N° RNA : ', v(S.rna, 'RNA (W…)'), ' — SIRET : ', v(S.siret, 'SIRET')] : ['SIRET : ', v(S.siret, 'SIRET'), ' — RCS : ', v(S.rcs, 'ville du RCS'), el('br'), 'Capital : ', v(S.capital, 'capital social'), ' — TVA : ', v(S.tva, 'n° de TVA ou « non assujettie »')],
+  el('br'), asso ? 'Président·e' : 'Gérant·e', ' et directeur·rice de la publication : ', v(S.representant, 'nom'));
+if (S.equipe) P(S.equipe);
+if (S.partenaire) P('Établissement partenaire : ', S.partenaire, '. Il met à disposition les moyens pédagogiques du projet mais n’est pas le vendeur : les ventes sont conclues avec ', S.nom || 'la structure ci-dessus', '.');
 
-<h2>Hébergement et prestataires techniques</h2>
-<ul>
-<li>Site hébergé par GitHub Pages (GitHub, Inc., États-Unis).</li>
-<li>Base de données et comptes : Supabase <span class="todo">[région choisie, ex. UE – Paris/Francfort]</span>.</li>
-<li>Envoi des e-mails de confirmation : Resend (États-Unis).</li>
-</ul>
+H('Hébergement et prestataires techniques');
+m.append(el('ul', {}, el('li', {}, 'Site hébergé par GitHub Pages (GitHub, Inc., États-Unis).'), el('li', {}, 'Base de données et comptes : Supabase ', todo('région choisie, ex. UE – Paris/Francfort'), '.'), el('li', {}, 'Envoi des e-mails de confirmation : Resend (États-Unis).')));
 
-<h2>Vente de plants</h2>
-<p>La commande en ligne est une <b>réservation sans paiement</b> : le règlement et le retrait ont lieu sur place, au canal et à la date choisis. La réservation est confirmée par e-mail lorsqu'elle est validée par le lycée. Les prix sont indiqués en euros, TTC. <span class="todo">[Préciser le statut de la vente, la TVA éventuelle et les conditions d'annulation validés par le lycée.]</span></p>
+H('Vente de plants');
+P('La commande en ligne est une ', B('réservation sans paiement'), ' : le règlement (espèces, carte bancaire ou, pour les comités d’entreprise, virement) et le retrait ont lieu sur place, au canal et à la date choisis. La réservation est confirmée par e-mail lorsqu’elle est validée par l’équipe. Les chèques ne sont pas acceptés. Les prix sont en euros', asso ? ' ' : ', TTC. ', asso ? todo('préciser si les prix sont TTC ou non soumis à TVA, selon le régime fiscal de l’association') : '');
+P('Si un plant manque à la préparation, il peut être remplacé par un plant du même prix uniquement si vous l’avez accepté lors de la commande ; sinon le total est ajusté.');
+P(B('Droit de rétractation : '), 'la réservation étant payée et retirée sur place et les plants vivants étant des biens susceptibles de se détériorer rapidement, le droit de rétractation de 14 jours ne s’applique pas (art. L221-28 du Code de la consommation) ', todo('à faire valider'), '. Vous pouvez néanmoins annuler une réservation en nous écrivant avant la date de retrait.');
+P(B('Médiation de la consommation : '), 'en cas de litige, vous pouvez recourir gratuitement au médiateur : ', v(S.mediateur, 'nom et coordonnées du médiateur de la consommation'), '.');
+if (S.assurance) P('Assurance responsabilité civile : ', S.assurance, '.'); else P('Assurance responsabilité civile : ', todo('assureur et n° de contrat'), '.');
 
-<h2>Données personnelles</h2>
-<p><b>Responsable du traitement :</b> Lycée Terre d'Horizon <span class="todo">[à valider avec la direction / le DPO de l'établissement]</span>.</p>
-<p><b>Données collectées lors d'une réservation :</b> nom, prénom, adresse e-mail, téléphone (facultatif), âge (facultatif), catégorie socio-professionnelle (facultatif), contenu de la commande.</p>
-<p><b>Finalités :</b> gérer et confirmer votre réservation ; préparer le retrait ; constituer une fiche clientèle pour mieux adapter l'offre de plants (statistiques sur le public).</p>
-<p><b>Base légale :</b> exécution de votre demande de réservation et votre consentement (case cochée avant l'envoi) pour la fiche clientèle.</p>
-<p><b>Destinataires :</b> les professeurs et les élèves du lycée habilités à gérer les commandes, et les prestataires techniques cités ci-dessus (hébergement, base de données, envoi d'e-mails). Vos données ne sont ni vendues ni cédées.</p>
-<p><b>Durée de conservation :</b> <span class="todo">[ex. 3 ans après la dernière commande]</span>, puis suppression ou anonymisation.</p>
-<p><b>Transfert hors Union européenne :</b> certains prestataires (GitHub, Resend) sont établis aux États-Unis ; <span class="todo">[vérifier les garanties de transfert avec la direction]</span>.</p>
-<p><b>Vos droits :</b> accès, rectification, effacement, opposition, limitation. Écrivez à <a href="mailto:vente-plants@terre-horizon.fr">vente-plants@terre-horizon.fr</a> en indiquant votre nom et votre adresse e-mail. En cas de difficulté, vous pouvez saisir la CNIL (<a href="https://www.cnil.fr">cnil.fr</a>).</p>
+H('Données personnelles');
+P(B('Responsable du traitement : '), v(S.nom, 'structure'), ' (coordonnées ci-dessus).');
+P(B('Données collectées lors d’une réservation : '), 'nom, prénom, adresse e-mail, téléphone (facultatif), âge (facultatif), catégorie socio-professionnelle (facultatif), contenu de la commande.');
+P(B('Finalités : '), 'gérer et confirmer votre réservation ; préparer le retrait ; constituer une fiche clientèle pour mieux adapter l’offre de plants (statistiques sur le public).');
+P(B('Base légale : '), 'exécution de votre demande de réservation et votre consentement (case cochée avant l’envoi) pour la fiche clientèle.');
+P(B('Destinataires : '), 'les membres de l’équipe habilités (étudiants et encadrants) et les prestataires techniques cités ci-dessus. Vos données ne sont ni vendues ni cédées.');
+P(B('Durée de conservation : '), v(S.conservation, 'durée'), ', puis suppression ou anonymisation.');
+P(B('Transfert hors Union européenne : '), 'certains prestataires (GitHub, Resend) sont établis aux États-Unis ; ', todo('vérifier les garanties de transfert'), '.');
+P(B('Vos droits : '), 'accès, rectification, effacement, opposition, limitation. Écrivez à ', S.email ? mail.cloneNode(true) : todo('e-mail'), ' en indiquant votre nom et votre adresse e-mail. En cas de difficulté, vous pouvez saisir la CNIL (', el('a', { href: 'https://www.cnil.fr' }, 'cnil.fr'), ').');
 
-<h2>Cookies et stockage local</h2>
-<p>Le site n'utilise aucun cookie de suivi ni outil d'analyse. Le panier est conservé dans le stockage de votre navigateur uniquement pour vous éviter de le ressaisir.</p>
-</main></body></html>
+H('Cookies et stockage local');
+P('Le site n’utilise aucun cookie de suivi ni outil d’analyse. Le panier est conservé dans le stockage de votre navigateur uniquement pour vous éviter de le ressaisir.');
+
+if (m.querySelector('.todo')) m.prepend(el('p', { class: 'mut' }, 'Les passages surlignés ', todo('comme ceci'), ' sont à compléter dans js/config.js (bloc STRUCTURE) ou à valider avant la mise en ligne.'));
+</script></body></html>
