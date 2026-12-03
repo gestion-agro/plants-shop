@@ -27,7 +27,7 @@ if (S.partenaire) P('Établissement partenaire : ', S.partenaire, '. Il met à d
 if (lyc) P('Les paiements sont encaissés par ', S.nom || 'l’établissement', '.');
 
 H('Hébergement et prestataires techniques');
-m.append(el('ul', {}, el('li', {}, 'Site hébergé par GitHub Pages (GitHub, Inc., États-Unis).'), el('li', {}, 'Base de données et comptes : Supabase, ', v(S.hebergement, 'région d’hébergement, ex. UE – Francfort'), '.'), el('li', {}, 'Envoi des e-mails de confirmation : Resend (États-Unis).')));
+m.append(el('ul', {}, el('li', {}, 'Site hébergé par GitHub Pages (GitHub, Inc., États-Unis).'), el('li', {}, 'Bibliothèque technique chargée depuis le réseau de diffusion jsDelivr (cdn.jsdelivr.net).'), el('li', {}, 'Base de données et comptes : Supabase, ', v(S.hebergement, 'région d’hébergement, ex. UE – Francfort'), '.'), el('li', {}, 'Envoi des e-mails de confirmation : Resend (États-Unis).')));
 
 H('Vente de plants');
 P('La commande en ligne est une ', B('réservation sans paiement'), ' : le règlement (espèces, carte bancaire ou, pour les comités d’entreprise, virement) et le retrait ont lieu sur place, au canal et à la date choisis. La réservation est confirmée par e-mail lorsqu’elle est validée par l’équipe. Les chèques ne sont pas acceptés. Les prix sont en euros. ', v(S.prix, 'TTC ou non soumis à TVA : à préciser'), '.');
@@ -44,10 +44,15 @@ P(B('Base légale : '), 'exécution de votre demande de réservation et votre co
 P(B('Destinataires : '), 'les membres de l’équipe habilités (étudiants et encadrants) et les prestataires techniques cités ci-dessus. Vos données ne sont ni vendues ni cédées.');
 P(B('Durée de conservation : '), v(S.conservation, 'durée'), ', puis suppression ou anonymisation.');
 P(B('Transfert hors Union européenne : '), 'certains prestataires (GitHub, Resend) sont établis aux États-Unis ; garanties : ', v(S.transfert, 'ex. clauses contractuelles types'), '.');
-P(B('Vos droits : '), 'accès, rectification, effacement, opposition, limitation. Écrivez à ', S.email ? mail.cloneNode(true) : todo('e-mail'), ' en indiquant votre nom et votre adresse e-mail. En cas de difficulté, vous pouvez saisir la CNIL (', el('a', { href: 'https://www.cnil.fr' }, 'cnil.fr'), ').');
+P(B('Vos droits : '), 'accès, rectification, effacement, opposition, limitation. En cas d’effacement, votre fiche est supprimée ou, si vous avez déjà passé commande, anonymisée (les commandes sont conservées sans donnée personnelle pour la comptabilité). Écrivez à ', S.email ? mail.cloneNode(true) : todo('e-mail'), ' en indiquant votre nom et votre adresse e-mail. En cas de difficulté, vous pouvez saisir la CNIL (', el('a', { href: 'https://www.cnil.fr' }, 'cnil.fr'), ').');
 
 H('Cookies et stockage local');
 P('Le site n’utilise aucun cookie de suivi ni outil d’analyse. Le panier est conservé dans le stockage de votre navigateur uniquement pour vous éviter de le ressaisir.');
 
-if (m.querySelector('.todo')) m.prepend(el('p', { class: 'mut' }, 'Les passages surlignés ', todo('comme ceci'), ' sont à compléter dans l’espace lycée (onglet Structure) ou à valider avant la mise en ligne.'));
+if (m.querySelector('.todo')) {
+  // La note interne n'est montrée qu'au personnel connecté ; le public voit une page sans consigne
+  let staff = false; try { const C = window.APP_CONFIG; const { data } = await window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY).rpc('is_staff'); staff = data === true; } catch {}
+  if (staff) m.prepend(el('p', { class: 'mut' }, 'Note réservée au personnel : les passages surlignés ', todo('comme ceci'), ' sont à compléter dans l’espace lycée (onglet Structure).'));
+  else document.querySelectorAll('.todo').forEach((e) => e.replaceWith(document.createTextNode('à préciser')));
+}
 })();</script></body></html>

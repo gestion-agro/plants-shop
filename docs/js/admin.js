@@ -336,7 +336,7 @@ async function clients(box) {
   const q = h('input', { type: 'search', placeholder: 'Rechercher…' }); const out = h('div', { class: 'scroll' });
   const draw = () => { const s = q.value.toLowerCase(); out.replaceChildren(h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Tél', 'Âge', 'CSP', estProf() ? '' : null].filter((x) => x !== null).map((x) => h('th', {}, x))),
     rows.filter((c) => Object.values(c).join(' ').toLowerCase().includes(s)).map((c) => h('tr', {}, h('td', {}, `${c.prenom} ${c.nom}`), h('td', {}, c.email), h('td', {}, c.tel || ''), h('td', {}, c.age ?? ''), h('td', {}, c.csp || ''),
-      estProf() && h('td', {}, h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer cette fiche (RGPD) ?')) return; const { error } = await sb.from('clients').delete().eq('id', c.id); if (error) alert('Impossible : le client a des commandes (annulez-les/anonymisez).'); else show(); } }, 'Suppr.')))))); };
+      estProf() && h('td', {}, h('button', { class: 'bad', onclick: async () => { if (!confirm('Effacer cette fiche (RGPD) ?\n\nSans commande : la fiche est supprimée. Avec commandes : la fiche est anonymisée (les commandes et totaux sont conservés sans donnée personnelle).')) return; const { data, error } = await sb.rpc('effacer_client', { p_id: c.id }); if (error) alert(error.message); else { alert(data === 'supprime' ? 'Fiche supprimée.' : 'Fiche anonymisée : les commandes sont conservées sans donnée personnelle.'); show(); } } }, 'Effacer')))))); };
   q.oninput = draw; draw();
   box.replaceChildren(h('div', { class: 'bar' }, q, h('button', { onclick: () => download('clients.csv', toCSV(rows.map(({ id, consentement, ...r }) => r))) }, 'Exporter CSV')), out);
 }

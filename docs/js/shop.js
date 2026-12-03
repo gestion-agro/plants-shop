@@ -4,6 +4,7 @@ let cart = {}; try { cart = JSON.parse(localStorage.getItem('cart') || '{}'); } 
 const save = () => { try { localStorage.setItem('cart', JSON.stringify(cart)); } catch {} document.getElementById('n').textContent = Object.values(cart).reduce((a, b) => a + b, 0); };
 const ICON = { 'maraîcher': '🍅', 'fleurs': '🌸', 'aromatiques': '🌿' };
 
+const norm = (x) => String(x || '').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 let cat = '', structNom = 'la boutique';
 sb.rpc('lire_structure').then(({ data }) => { if (data && data.nom) structNom = data.nom; });
 async function load() {
@@ -21,8 +22,8 @@ function load2(cats) {
   render();
 }
 function render() {
-  const q = document.getElementById('q').value.toLowerCase();
-  const l = produits.filter((p) => (!cat || p.categorie === cat) && (p.nom + ' ' + (p.variete || '')).toLowerCase().includes(q));
+  const q = norm(document.getElementById('q').value);
+  const l = produits.filter((p) => (!cat || p.categorie === cat) && norm(p.nom + ' ' + (p.variete || '')).includes(q));
   const box = document.getElementById('liste'); box.replaceChildren();
   document.getElementById('vide').hidden = l.length > 0;
   for (const p of l) {
@@ -78,8 +79,8 @@ setInterval(() => { if (!document.hidden && !document.getElementById('dlg').open
 let vente = null;
 const VP = (new URLSearchParams(location.search).get('vente') || '').trim();
 (async function () {
-  if (!/^[0-9a-f-]{36}$/i.test(VP)) return;
-  const { data } = await sb.rpc('lire_vente_privee', { p_id: VP });
+  if (!new URLSearchParams(location.search).has('vente')) return;
+  const { data } = /^[0-9a-f-]{36}$/i.test(VP) ? await sb.rpc('lire_vente_privee', { p_id: VP }) : { data: null };
   const b = h('aside', { class: 'vp' });
   if (data) { vente = data; b.append(h('b', {}, 'Vente privée' + (data.libelle ? ' – ' + data.libelle : '')), h('span', {}, ` Retrait le ${dfr(data.date)}. Vos plants seront préparés pour cette date.`)); }
   else { b.classList.add('off'); b.append(h('b', {}, 'Ce lien de vente privée n’est plus valide.'), h('span', {}, ' Vous pouvez réserver depuis la boutique ci-dessous.')); }
