@@ -87,7 +87,8 @@ footer{color:var(--mut);font-size:.9rem}
 .cats button{border-radius:99px;padding:7px 16px;font-weight:600;background:var(--card)}
 .cats button.on{background:var(--ac);border-color:var(--ac);color:#fff}
 /* cartes plants : étiquette de pot */
-.grid>.card{padding:0;overflow:hidden;gap:0;border-top:5px solid var(--cc,var(--ac))}
+.grid>.card[data-cat]{padding:0;overflow:hidden;gap:0;border-top:5px solid var(--cc,var(--ac))}
+.tile.card{padding:10px 14px;gap:2px}
 .card[data-cat="maraîcher"]{--cc:var(--tom)}.card[data-cat="fleurs"]{--cc:var(--rose)}.card[data-cat="aromatiques"]{--cc:var(--ac)}
 .card .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:4px;flex:1}
 .card .nom{font-family:var(--serif);font-size:1.2rem;font-weight:700;line-height:1.2}
