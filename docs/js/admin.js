@@ -1,0 +1,450 @@
+const app = document.getElementById('app');
+let me = null, tab = 'commandes';
+const STAT = { en_attente: 'En attente', validee: 'Validée', preparee: 'Préparée', retiree: 'Retirée', annulee: 'Annulée' };
+
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return loginView();
+  const { data: p } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+  if (!p || !p.actif) { app.replaceChildren(h('p', { class: 'err' }, 'Compte non autorisé ou désactivé. Contactez un professeur.')); document.getElementById('out').hidden = false; return; }
+  me = p; document.getElementById('who').textContent = `${p.prenom} ${p.nom} (${p.role})`; document.getElementById('out').hidden = false; addAccountButton();
+  show();
+}
+document.getElementById('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+function loginView() {
+  const msg = h('p', { class: 'err' });
+  const f = h('form', { class: 'panel', style: 'max-width:380px;margin:auto', onsubmit: async (e) => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(f));
+    const { error } = await sb.auth.signInWithPassword({ email: d.email, password: d.password });
+    if (error) msg.textContent = 'Identifiants incorrects'; else start(); } },
+    h('h2', {}, 'Connexion'), h('label', {}, 'E-mail', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'username' })),
+    h('label', {}, 'Mot de passe', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })), msg, h('button', { class: 'pri' }, 'Se connecter'));
+  app.replaceChildren(f);
+}
+
+async function show() {
+  const body = h('div');
+  const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', me.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
+  if (pend && pend.length) { app.replaceChildren(body); return prepScreen(body, pend[0]).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message))); }
+  const tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
+  if (me.role === 'prof') tabs.push(['comptes', 'Comptes'], ['campagne', 'Fin de campagne']);
+  app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; show(); } }, l))), body);
+  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, campagne })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
+}
+const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
+
+// ---------- COMMANDES ----------
+const MOYEN = { especes: 'Espèces', cb: 'Carte bancaire', virement: 'Virement' };
+async function commandes(box) {
+  const rows = must(await sb.from('commandes').select('id,statut,total,total_final,substitution,paye,moyen_paiement,created_at,prepare_par,prepare_fin,commentaire_prep,clients(prenom,nom,email,tel),creneaux(date,libelle,canaux(nom)),commande_lignes(quantite,quantite_preparee,quantite_remplacement,produits!produit_id(nom,variete),remp:produits!produit_remplacement(nom,variete)),prep:profiles!prepare_par(prenom,nom)').order('created_at', { ascending: false }).limit(300));
+  const filt = h('select', {}, h('option', { value: '' }, 'Tous statuts'), Object.entries(STAT).map(([k, v]) => h('option', { value: k }, v)), h('option', { value: 'virement' }, 'Virements à recevoir'));
+  const out = h('div', { class: 'scroll' }); const info = h('p', { class: 'mut' });
+  const qui = (r) => r.prep ? `${r.prep.prenom} ${r.prep.nom}`.trim() : '';
+  const enCours = (r) => r.statut === 'validee' && r.prepare_par && !r.prepare_fin;
+  const aPayer = (r) => Number(r.total_final ?? r.total);
+  const nomP = (p) => p.nom + (p.variete ? ' ' + p.variete : '');
+  const contenu = (r) => r.commande_lignes.map((x) => { let t = `${x.quantite}× ${nomP(x.produits)}`;
+    if (x.quantite_preparee != null && x.quantite_preparee < x.quantite) t += ` (livré : ${x.quantite_preparee})`;
+    if (x.quantite_remplacement > 0 && x.remp) t += ` → +${x.quantite_remplacement}× ${nomP(x.remp)} en remplacement`; return t; }).join(', ');
+  const draw = () => {
+    const l = rows.filter((r) => !filt.value || (filt.value === 'virement' ? r.statut === 'retiree' && r.moyen_paiement === 'virement' && !r.paye : r.statut === filt.value));
+    out.replaceChildren(h('table', {}, h('tr', {}, ['Reçue', 'Client', 'Retrait', 'Contenu', 'Total', 'Statut / paiement', 'Préparation', 'Actions'].map((x) => h('th', {}, x))),
+      l.map((r) => h('tr', {}, h('td', {}, new Date(r.created_at).toLocaleString('fr-FR')),
+        h('td', {}, `${r.clients.prenom} ${r.clients.nom}`, h('br'), h('span', { class: 'mut' }, `${r.clients.email} ${r.clients.tel || ''}`)),
+        h('td', {}, `${r.creneaux.canaux.nom}${r.creneaux.libelle ? ' – ' + r.creneaux.libelle : ''} ${r.creneaux.date}`),
+        h('td', {}, contenu(r), h('br'), h('span', { class: r.substitution ? 'ok' : 'mut' }, r.substitution ? '↔ Remplacement autorisé' : 'Remplacement refusé')),
+        h('td', {}, eur(r.total), r.total_final != null && Number(r.total_final) !== Number(r.total) ? h('span', {}, h('br'), h('b', {}, '→ ' + eur(r.total_final))) : ''),
+        h('td', {}, STAT[r.statut], h('br'), r.statut === 'retiree' ? h('span', { class: r.paye ? 'ok' : 'err' }, r.paye ? `Payée · ${MOYEN[r.moyen_paiement] || ''}` : r.moyen_paiement === 'virement' ? '⏳ Virement à recevoir' : 'Paiement non renseigné') : ['validee', 'preparee'].includes(r.statut) ? h('span', { class: 'mut' }, `À payer : ${eur(aPayer(r))}`) : ''),
+        h('td', {}, enCours(r) && h('b', {}, `⏳ En cours : ${qui(r)}`), r.statut === 'preparee' || r.statut === 'retiree' ? h('span', {}, `✔ ${qui(r)}`, r.prepare_fin ? h('span', { class: 'mut' }, ' le ' + new Date(r.prepare_fin).toLocaleString('fr-FR')) : '', r.commentaire_prep ? h('br') : '', r.commentaire_prep ? h('span', { class: 'mut' }, '« ' + r.commentaire_prep + ' »') : '') : ''),
+        h('td', {}, r.statut === 'en_attente' && h('button', { class: 'pri', onclick: () => act(r, 'validee') }, 'Valider + e-mail'),
+          r.statut === 'validee' && !enCours(r) && h('button', { class: 'pri', onclick: () => preparer(r) }, 'Préparer'),
+          enCours(r) && r.prepare_par !== me.id && h('button', { disabled: true }, 'En préparation'),
+          enCours(r) && r.prepare_par === me.id && h('button', { class: 'pri', onclick: () => show() }, 'Reprendre ma préparation'),
+          enCours(r) && me.role === 'prof' && h('button', { class: 'bad', onclick: () => confirm(`Libérer la préparation de ${qui(r)} ?`) && liberer(r) }, 'Libérer'),
+          r.statut === 'preparee' && h('button', { class: 'pri', onclick: () => retirer(r) }, 'Retirée + payée'),
+          r.statut === 'retiree' && r.moyen_paiement === 'virement' && !r.paye && h('button', { class: 'pri', onclick: () => virementRecu(r) }, 'Virement reçu'),
+          ['en_attente', 'validee', 'preparee'].includes(r.statut) && h('button', { class: 'bad', onclick: () => confirm('Annuler la commande ? Le stock sera remis à jour.') && act(r, 'annulee') }, 'Annuler'))))));
+  };
+  async function virementRecu(r) { if (!confirm(`Confirmer la réception du virement de ${eur(aPayer(r))} ?`)) return; const { error } = await sb.rpc('confirmer_virement', { p_commande: r.id }); if (error) { info.className = 'err'; info.textContent = error.message; } else show(); }
+  function retirer(r) {
+    const moy = h('select', {}, Object.entries(MOYEN).map(([k, v]) => h('option', { value: k }, v))), msg = h('p', { class: 'err' });
+    dialogue(`Retrait de la commande de ${r.clients.prenom} ${r.clients.nom}`, h('div', {}, h('p', {}, 'Montant à encaisser : ', h('b', { class: 'big' }, eur(aPayer(r)))), h('p', { class: 'mut' }, 'Espèces, carte bancaire ou virement (CSE). Pas de chèque. Un virement reste « à recevoir » jusqu\'à sa confirmation.'), h('label', {}, 'Moyen de paiement', moy), msg),
+      (close) => h('button', { class: 'pri', onclick: async (e) => { e.target.disabled = true; const { error } = await sb.rpc('retirer_commande', { p_commande: r.id, p_moyen: moy.value }); if (error) { msg.textContent = error.message; e.target.disabled = false; } else { close(); show(); } } }, 'Confirmer le retrait'));
+  }
+  async function preparer(r) {
+    info.className = 'mut'; info.textContent = '…'; const { error } = await sb.rpc('demarrer_preparation', { p_commande: r.id });
+    if (error) { info.className = 'err'; info.textContent = error.message; commandes(box); return; } show();
+  }
+  async function liberer(r) { const { error } = await sb.rpc('liberer_preparation', { p_commande: r.id }); if (error) { info.className = 'err'; info.textContent = error.message; } else show(); }
+  async function act(r, s) {
+    info.className = 'mut'; info.textContent = '…'; const e1 = (await sb.rpc('changer_statut', { p_commande: r.id, p_statut: s })).error;
+    if (e1) { info.textContent = e1.message; info.className = 'err'; return; }
+    if (s === 'validee') { const { error } = await sb.functions.invoke('send-confirmation', { body: { commande_id: r.id } }); if (error) { alert('Commande validée, mais e-mail non envoyé : ' + error.message); } }
+    show();
+  }
+  filt.onchange = draw; draw();
+  box.replaceChildren(h('div', { class: 'bar' }, filt, h('button', { onclick: () => download('commandes.csv', toCSV(rows.map((r) => ({ date: r.created_at, client: `${r.clients.prenom} ${r.clients.nom}`, email: r.clients.email, canal: r.creneaux.canaux.nom + (r.creneaux.libelle ? ' – ' + r.creneaux.libelle : ''), retrait: r.creneaux.date, contenu: contenu(r), remplacement_autorise: r.substitution ? 'oui' : 'non', total_commande: r.total, total_final: r.total_final ?? '', statut: r.statut, paye: r.paye ? 'oui' : 'non', moyen_paiement: MOYEN[r.moyen_paiement] || '', prepare_par: qui(r), commentaire_preparation: r.commentaire_prep || '' })))) }, 'Exporter CSV')), info, out);
+}
+
+// ---------- PRÉPARATION D'UNE COMMANDE (écran obligatoire tant qu'elle n'est pas finalisée) ----------
+async function prepScreen(box, pend) {
+  const c = must(await sb.from('commandes').select('id,total,substitution,clients(prenom,nom,tel),creneaux(date,libelle,canaux(nom)),commande_lignes(produit_id,quantite,prix_unitaire,produits!produit_id(nom,variete))').eq('id', pend.id).single());
+  const dispo = must(await sb.from('produits').select('id,nom,variete,categorie,stock,prix').eq('actif', true).gt('stock', 0).order('categorie').order('nom'));
+  const lignes = new Map();
+  for (const l of c.commande_lignes) { const o = lignes.get(l.produit_id) || { produit_id: l.produit_id, nom: l.produits.nom + (l.produits.variete ? ' — ' + l.produits.variete : ''), quantite: 0, prix: Number(l.prix_unitaire) }; o.quantite += l.quantite; lignes.set(l.produit_id, o); }
+  const L = [...lignes.values()];
+  const msg = h('p', { class: 'err' }), com = h('textarea', { rows: 3, placeholder: 'Commentaire (obligatoire s\'il manque des plants) : plant manquant, abîmé, remplacé par…' });
+  const cnt = L.map(() => h('input', { type: 'number', min: 0, inputmode: 'numeric', style: 'width:80px', 'aria-label': 'Nombre de plants comptés' }));
+  const memePrix = (l) => dispo.filter((p) => p.id !== l.produit_id && Number(p.prix) === l.prix);
+  const remSel = L.map((l) => h('select', {}, h('option', { value: '' }, memePrix(l).length ? '— pas de remplacement —' : '— aucun plant au même prix en stock —'), memePrix(l).map((p) => h('option', { value: p.id }, `${p.nom}${p.variete ? ' ' + p.variete : ''} (stock ${p.stock})`))));
+  const remQ = L.map(() => h('input', { type: 'number', min: 1, inputmode: 'numeric', style: 'width:70px', placeholder: 'Qté' }));
+  const remBox = L.map((l, i) => h('div', { style: 'display:none;gap:6px;flex-wrap:wrap;align-items:center' }, remSel[i], remQ[i]));
+  const marks = L.map(() => h('td', {})), trs = [], totalEl = h('b', {});
+  const fin = h('button', { class: 'pri', disabled: true, style: 'padding:12px 20px;font-size:1.05rem' }, 'Finaliser la préparation');
+  const check = () => {
+    let ok = 0, manque = false, final = 0, remBad = false;
+    L.forEach((l, i) => {
+      const v = cnt[i].value, n = +v, bad = v === '' || n < 0 || n > l.quantite, m = bad ? 0 : l.quantite - n;
+      remBox[i].style.display = c.substitution && m > 0 ? 'flex' : 'none';
+      let rem = 0;
+      if (c.substitution && m > 0 && remSel[i].value) { rem = +remQ[i].value; const st = dispo.find((p) => p.id === remSel[i].value)?.stock || 0; if (!(rem >= 1 && rem <= m && rem <= st)) { remBad = true; rem = 0; } }
+      if (!bad) { ok++; if (m > 0) manque = true; }
+      final += (bad ? 0 : n + rem) * l.prix;
+      trs[i].className = v === '' ? '' : bad ? 'prep-ko' : m > 0 ? 'prep-warn' : 'prep-ok';
+      marks[i].replaceChildren(v === '' ? '' : bad ? `✖ invalide (0 à ${l.quantite})` : m > 0 ? h('span', {}, `⚠ manque ${m}`, h('br'), c.substitution ? '' : h('span', { class: 'mut' }, 'remplacement non autorisé')) : '✔');
+    });
+    totalEl.textContent = eur(final);
+    const comOk = !manque || com.value.trim() !== '';
+    fin.disabled = ok !== L.length || remBad || !comOk;
+    msg.textContent = ok !== L.length ? `${L.length - ok} ligne(s) à compter avant de finaliser.` : remBad ? 'Remplacement : choisissez un plant en stock et une quantité de 1 jusqu\'au nombre manquant.' : !comOk ? 'Il manque des plants : ajoutez un commentaire pour expliquer.' : '';
+  };
+  [...cnt, ...remSel, ...remQ, com].forEach((x) => { x.addEventListener('input', check); x.addEventListener('change', check); });
+  fin.onclick = async () => {
+    fin.disabled = true; msg.textContent = '';
+    const { error } = await sb.rpc('finaliser_preparation', { p_commande: c.id, p_commentaire: com.value, p_comptage: L.map((l, i) => ({ produit_id: l.produit_id, quantite: +cnt[i].value, remplacement: c.substitution && remSel[i].value && +remQ[i].value > 0 ? { produit_id: remSel[i].value, quantite: +remQ[i].value } : null })) });
+    if (error) { msg.textContent = error.message; fin.disabled = false; return; } show();
+  };
+  const lib = h('button', { class: 'bad', onclick: async () => { if (!confirm('Libérer cette préparation sans la finaliser ?')) return; const { error } = await sb.rpc('liberer_preparation', { p_commande: c.id }); if (error) alert(error.message); else show(); } }, 'Libérer sans finaliser');
+  L.forEach((l, i) => { trs[i] = h('tr', {}, h('td', {}, h('b', {}, l.nom)), h('td', { class: 'num' }, h('b', { style: 'font-size:1.2rem' }, l.quantite)), h('td', { class: 'num' }, eur(l.prix)), h('td', { class: 'num' }, eur(l.quantite * l.prix)), h('td', {}, cnt[i]), marks[i], h('td', {}, remBox[i])); });
+  box.replaceChildren(
+    h('div', { class: 'prepbanner' }, '⏳ Préparation en cours — vous ne pouvez rien faire d\'autre tant qu\'elle n\'est pas finalisée.'),
+    h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, `Commande de ${c.clients.prenom} ${c.clients.nom}`),
+      h('p', { class: 'mut' }, `Retrait : ${c.creneaux.canaux.nom}${c.creneaux.libelle ? ' – ' + c.creneaux.libelle : ''}, ${c.creneaux.date}${c.clients.tel ? ' · ' + c.clients.tel : ''}`),
+      h('p', { class: c.substitution ? 'ok' : 'err', style: 'font-weight:700' }, c.substitution ? '↔ Le client AUTORISE le remplacement d\'un plant manquant par un autre plant, uniquement au MÊME PRIX.' : '✖ Le client N\'AUTORISE PAS le remplacement : en cas de manque, indiquez seulement la quantité réellement présente.'),
+      h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Produit', 'Commandé', 'Prix unitaire', 'Total ligne', 'Nombre de plants comptés', '', 'Remplacement'].map((x) => h('th', {}, x))), trs,
+        h('tr', {}, h('td', { colspan: 3 }, h('b', {}, 'Total de la commande : ' + eur(L.reduce((a, l) => a + l.quantite * l.prix, 0)))), h('td', { colspan: 4 }, 'Total final à encaisser : ', totalEl)))),
+      h('p', { class: 'mut' }, 'Comptez les plants un par un et saisissez le nombre exact pour chaque ligne. S\'il en manque, saisissez ce qui est réellement présent : la commande sera ajustée (le client ne paie que ce qui est livré, remplacements compris).'),
+      h('label', {}, 'Commentaire', com), msg,
+      h('div', { class: 'bar', style: 'margin-top:10px;align-items:center' }, fin, me.role === 'prof' && lib)));
+  check();
+}
+
+// ---------- VENTES CAISSE ----------
+const PAYL = { especes: 'Espèces', cb: 'Carte', cheque: 'Chèque (ancien)' };
+async function ventesCaisse(box) {
+  const iso = (d) => d.toISOString().slice(0, 10), now = new Date();
+  const du = h('input', { type: 'date', value: iso(new Date(now.getFullYear(), now.getMonth(), 1)) }), au = h('input', { type: 'date', value: iso(now) });
+  const out = h('div');
+  async function charge() {
+    const a = new Date(du.value + 'T00:00:00'), b = new Date(au.value + 'T23:59:59');
+    const rows = must(await sb.from('ventes_caisse').select('id,created_at,paiement,total,remise,annulee,canaux(nom),profiles(prenom,nom),ventes_caisse_lignes(quantite,prix_unitaire,produits(nom,variete))').gte('created_at', a.toISOString()).lte('created_at', b.toISOString()).order('created_at', { ascending: false }).limit(2000));
+    const ok = rows.filter((r) => !r.annulee), sum = (f) => ok.filter(f).reduce((x, r) => x + Number(r.total), 0);
+    const parCanal = {}; ok.forEach((r) => { const k = r.canaux?.nom || '(sans canal)'; parCanal[k] = (parCanal[k] || 0) + Number(r.total); });
+    const parProd = {}; ok.forEach((r) => r.ventes_caisse_lignes.forEach((l) => { const k = l.produits.nom + (l.produits.variete ? ' — ' + l.produits.variete : ''); parProd[k] = parProd[k] || { q: 0, ca: 0 }; parProd[k].q += l.quantite; parProd[k].ca += l.quantite * l.prix_unitaire; }));
+    out.replaceChildren(
+      h('div', { class: 'panel' }, h('b', {}, `${ok.length} vente(s) — ${eur(sum(() => true))}`), h('p', { class: 'mut' }, Object.entries(PAYL).filter(([k]) => k !== 'cheque' || sum((r) => r.paiement === k) > 0).map(([k, v]) => `${v} ${eur(sum((r) => r.paiement === k))}`).join(' · ') + '  |  ' + Object.entries(parCanal).map(([k, v]) => `${k} ${eur(v)}`).join(' · '))),
+      h('h3', {}, 'Par produit'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Produit', 'Quantité', 'CA'].map((x) => h('th', {}, x))), Object.entries(parProd).sort((x, y) => y[1].q - x[1].q).map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v.q), h('td', {}, eur(v.ca)))))),
+      h('h3', {}, 'Toutes les ventes'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Par', 'Canal', 'Paiement', 'Remise', 'Total', ''].map((x) => h('th', {}, x))), rows.map((r) => h('tr', { style: r.annulee ? 'opacity:.5;text-decoration:line-through' : '' },
+        h('td', {}, new Date(r.created_at).toLocaleString('fr-FR')), h('td', {}, r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : ''), h('td', {}, r.canaux?.nom || ''), h('td', {}, PAYL[r.paiement]), h('td', {}, Number(r.remise) ? eur(r.remise) : ''), h('td', {}, eur(r.total)), h('td', {}, r.annulee ? 'annulée' : ''))))),
+      h('button', { onclick: () => download('ventes_caisse.csv', toCSV(rows.map((r) => ({ date: r.created_at, eleve: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : '', canal: r.canaux?.nom || '', paiement: PAYL[r.paiement], remise: r.remise, total: r.total, annulee: r.annulee ? 'oui' : '' })))) }, 'Exporter CSV'));
+  }
+  du.onchange = au.onchange = charge;
+  const sync = h('button', { onclick: async () => { sync.disabled = true; sync.textContent = 'Mise à jour…'; const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
+    sync.disabled = false; sync.textContent = 'Mettre à jour le Google Sheet';
+    alert(error ? 'Échec : ' + (error.context ? await error.context.text().catch(() => error.message) : error.message) : 'Google Sheet mis à jour : ' + JSON.stringify(data.annees)); } }, 'Mettre à jour le Google Sheet');
+  box.replaceChildren(h('div', { class: 'bar' }, h('label', {}, 'Du', du), h('label', {}, 'Au', au), sync), out); await charge();
+}
+
+// ---------- STOCK ----------
+async function resizeImage(file, max = 900) {
+  const bmp = await createImageBitmap(file); const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+  return new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.82));
+}
+async function uploadPhoto(file) {
+  if (!file.type.startsWith('image/')) throw new Error('Ce fichier n\'est pas une image');
+  const blob = await resizeImage(file); const path = `${crypto.randomUUID()}.jpg`;
+  const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+  if (error) throw new Error(error.message);
+  return sb.storage.from('photos').getPublicUrl(path).data.publicUrl;
+}
+function editProduit(p) {
+  const dlg = h('dialog'); const msg = h('p', { class: 'err' });
+  const F = (label, el) => h('label', {}, label, el);
+  const nom = h('input', { value: p.nom, required: true }), variete = h('input', { value: p.variete || '' }),
+    cat = h('select', {}, CATEGORIES.map((c) => h('option', { value: c, selected: c === p.categorie }, c))),
+    prix = h('input', { type: 'number', step: '0.01', min: 0, value: p.prix }),
+    desc = h('textarea', { rows: 5 }), url = h('input', { type: 'url', value: p.image_url || '', placeholder: 'https://…' }),
+    file = h('input', { type: 'file', accept: 'image/*' }),
+    toutes = h('input', { type: 'checkbox' });
+  desc.value = p.description || '';
+  const save = h('button', { class: 'pri', type: 'submit' }, 'Enregistrer');
+  const f = h('form', { onsubmit: async (e) => { e.preventDefault(); save.disabled = true; msg.textContent = '';
+    try { let image = url.value.trim() || null; if (file.files[0]) image = await uploadPhoto(file.files[0]);
+      const { error } = await sb.from('produits').update({ nom: nom.value.trim(), variete: variete.value.trim() || null, categorie: cat.value, prix: +prix.value, description: desc.value.trim() || null, image_url: image }).eq('id', p.id);
+      if (error) throw error;
+      if (toutes.checked) { const r2 = await sb.from('produits').update({ image_url: image }).eq('nom', p.nom); if (r2.error) throw r2.error; }
+      dlg.close(); dlg.remove(); show(); } catch (x) { msg.textContent = x.message; save.disabled = false; } } },
+    h('h3', {}, 'Modifier le produit'), h('div', { class: 'cols' }, F('Espèce', nom), F('Variété', variete), F('Catégorie', cat), F('Prix TTC €', prix)),
+    F('Description (Entrée = nouvelle ligne)', desc), F('Lien de la photo (URL) — vider pour retirer la photo', url), F('ou importer une nouvelle photo (remplace le lien)', file),
+    h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, toutes, `Utiliser cette photo pour toutes les variétés de « ${p.nom} »`),
+    p.image_url && h('img', { src: p.image_url, alt: '', style: 'max-height:90px;margin-top:6px;border-radius:8px' }), msg,
+    h('div', { class: 'bar', style: 'margin-top:10px' }, save, h('button', { type: 'button', onclick: () => { dlg.close(); dlg.remove(); } }, 'Annuler')));
+  dlg.append(f); document.body.append(dlg); dlg.showModal();
+}
+// ---------- TABLEAUX TRIABLES : en-tête fixe, tri et filtre par colonne ----------
+const DT = {};   // tri et filtres conservés quand on recharge la page
+function dataTable(id, cols, rows, defaults = {}) {
+  const st = DT[id] ??= { sort: null, dir: 1, f: { ...defaults } };
+  const val = (c, r) => (c.get ? c.get(r) : r[c.key]);
+  const info = h('div', { class: 'dt-info' }), tb = h('tbody'), arrows = {};
+  const draw = () => {
+    let l = rows.filter((r) => cols.every((c) => {
+      const f = String(st.f[c.key] ?? '').trim().toLowerCase(); if (!f || c.filter === false) return true;
+      const v = val(c, r);
+      if (c.type === 'select') return String(v) === st.f[c.key];
+      if (c.type === 'num') { const m = f.match(/^(>=|<=|>|<|=)?\s*(-?\d+(?:[.,]\d+)?)$/);
+        if (m) { const x = parseFloat(m[2].replace(',', '.')), n = Number(v); return m[1] === '>' ? n > x : m[1] === '<' ? n < x : m[1] === '>=' ? n >= x : m[1] === '<=' ? n <= x : n === x; } }
+      return String(v ?? '').toLowerCase().includes(f); }));
+    const c = cols.find((x) => x.key === st.sort);
+    if (c) l = [...l].sort((a, b) => { const x = val(c, a), y = val(c, b); return (c.type === 'num' ? Number(x) - Number(y) : String(x ?? '').localeCompare(String(y ?? ''), 'fr', { numeric: true, sensitivity: 'base' })) * st.dir; });
+    info.textContent = `${l.length} ligne(s) sur ${rows.length}` + (Object.values(st.f).some((v) => String(v || '').trim()) ? ' (filtres actifs)' : '');
+    tb.replaceChildren(...l.map((r) => h('tr', {}, cols.map((k) => h('td', { class: k.type === 'num' ? 'num' : '' }, k.render ? k.render(r) : val(k, r) ?? '')))));
+  };
+  const mark = () => { for (const k in arrows) arrows[k].textContent = st.sort === k ? (st.dir > 0 ? '▲' : '▼') : ''; };
+  const head = h('tr', {}, cols.map((c) => {
+    let ctl = null;
+    if (c.filter !== false) {
+      if (c.type === 'select') { const vals = [...new Set(rows.map((r) => String(val(c, r))))].sort((a, b) => a.localeCompare(b, 'fr'));
+        ctl = h('select', { onchange: (e) => { st.f[c.key] = e.target.value; draw(); } }, h('option', { value: '' }, 'Tous'), vals.map((v) => h('option', { value: v, selected: st.f[c.key] === v }, v))); }
+      else ctl = h('input', { type: 'search', placeholder: c.type === 'num' ? '> 5, < 20…' : 'Filtrer', value: st.f[c.key] ?? '', oninput: (e) => { st.f[c.key] = e.target.value; draw(); } });
+    }
+    const arrow = h('span', {}); arrows[c.key] = arrow;
+    return h('th', { class: c.type === 'num' ? 'num' : '' }, h('div', { class: 'lab', onclick: c.sort === false ? null : () => { if (st.sort === c.key) st.dir = -st.dir; else { st.sort = c.key; st.dir = 1; } mark(); draw(); } }, c.label, arrow), ctl);
+  }));
+  draw(); mark();
+  return h('div', {}, info, h('table', { class: 'dt' }, h('thead', {}, head), tb));
+}
+const libP = (p) => p.nom + (p.variete ? ' — ' + p.variete : '');
+// case « Visible » : modifie exactement CE produit (par identifiant) et dit lequel dans une notification
+function visibleBox(p) {
+  const cb = h('input', { type: 'checkbox', checked: p.actif, title: libP(p), 'aria-label': 'Visible : ' + libP(p), onchange: async () => {
+    const v = cb.checked; cb.disabled = true;
+    const { data, error } = await sb.from('produits').update({ actif: v }).eq('id', p.id).select('id,nom,variete');
+    cb.disabled = false;
+    if (error || !data || data.length !== 1) { cb.checked = !v; alert(error ? error.message : 'Modification non appliquée.'); return; }
+    p.actif = v; notif(`${libP(data[0])} : ${v ? 'visible' : 'masqué'} sur la boutique`); } });
+  return cb;
+}
+
+// ---------- PRODUITS (catalogue) ----------
+async function produitsView(box) {
+  const rows = must(await sb.from('produits').select('*').order('categorie').order('nom'));
+  const f = h('form', { onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const file = f.photo.files[0];
+    let url = d.image_url || null; try { if (file) url = await uploadPhoto(file); } catch (x) { return alert('Photo : ' + x.message); }
+    const { data, error } = await sb.from('produits').insert({ nom: d.nom, categorie: d.categorie, variete: d.variete || null, prix: +d.prix, description: d.description || null, image_url: url }).select().single();
+    if (error) return alert(error.message); if (+d.stock > 0) must(await sb.rpc('ajuster_stock', { p_produit: data.id, p_delta: +d.stock, p_motif: 'stock initial' })); show(); } },
+    h('div', { class: 'cols' },
+      h('label', {}, 'Espèce (ex. Tomate)', h('input', { name: 'nom', required: true })), h('label', {}, 'Variété (ex. Cœur de bœuf)', h('input', { name: 'variete' })),
+      h('label', {}, 'Catégorie', h('select', { name: 'categorie' }, CATEGORIES.map((c) => h('option', {}, c)))),
+      h('label', {}, 'Prix TTC €', h('input', { name: 'prix', type: 'number', step: '0.01', min: 0, required: true })),
+      h('label', {}, 'Stock initial', h('input', { name: 'stock', type: 'number', min: 0, value: 0 })),
+      h('label', {}, 'Photo (importer depuis l\'appareil)', h('input', { name: 'photo', type: 'file', accept: 'image/*' })),
+      h('label', {}, 'ou lien de photo (URL)', h('input', { name: 'image_url', type: 'url' })),
+      h('label', { style: 'grid-column:1/-1' }, 'Description (Entrée = nouvelle ligne)', h('textarea', { name: 'description', rows: 4 }))), h('button', { class: 'pri' }, 'Ajouter'));
+  const imp = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true, onchange: async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    let list; try { list = /\.xlsx$/i.test(file.name) ? await readXlsxRows(await file.arrayBuffer()) : parseCSV(await file.text()); } catch (x) { return alert('Fichier illisible : ' + x.message); }
+    let n = 0;
+    for (const r of list) { const esp = r.espece || r.nom; if (!esp) continue;
+      const cat = CATEGORIES.includes((r.categorie || '').toLowerCase()) ? r.categorie.toLowerCase() : null;
+      if (!cat) { alert(`Ligne "${esp}" ignorée : catégorie invalide (${r.categorie || 'vide'}).`); continue; }
+      const prix = parseFloat(String(r.prix || '0').replace(',', '.'));
+      const ins = await sb.from('produits').insert({ nom: esp, categorie: cat, variete: r.variete || null, description: r.description || null, image_url: /^https?:\/\//i.test(r.photo || '') ? r.photo : null, prix: isNaN(prix) ? 0 : prix }).select().single();
+      if (ins.error) { alert(`Ligne "${esp}" : ${ins.error.message}`); continue; }
+      const st = parseInt(r.stock || '0'); if (st > 0) await sb.rpc('ajuster_stock', { p_produit: ins.data.id, p_delta: st, p_motif: 'import fichier' }); n++; }
+    alert(n + ' produit(s) importé(s)'); show(); } });
+  const modele = async () => { const buf = await buildTemplate(C.CODE_MODELE || 'plants'); download('modele_produits.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
+  const photoBtn = (p) => { const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => { const file = e.target.files[0]; if (!file) return;
+    try { const url = await uploadPhoto(file); const { error } = await sb.from('produits').update({ image_url: url }).eq('id', p.id); if (error) throw error; show(); } catch (x) { alert('Photo : ' + x.message); } } });
+    return h('span', {}, p.image_url && h('img', { src: p.image_url, alt: '', style: 'width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:4px' }), h('button', { onclick: () => inp.click() }, p.image_url ? 'Changer' : 'Ajouter'), inp); };
+  const suppr = async (p) => { if (!confirm(`Supprimer définitivement « ${libP(p)} » ?`)) return;
+    const { error } = await sb.rpc('supprimer_produit', { p_id: p.id }); if (error) alert(error.message); else show(); };
+  const cols = [
+    { key: 'photo', label: 'Photo', sort: false, filter: false, render: photoBtn },
+    { key: 'nom', label: 'Espèce' }, { key: 'variete', label: 'Variété', get: (p) => p.variete || '' },
+    { key: 'categorie', label: 'Catégorie', type: 'select' },
+    { key: 'prix', label: 'Prix €', type: 'num', render: (p) => h('input', { type: 'number', step: '0.01', value: p.prix, style: 'width:90px', onchange: async (e) => { const { error } = await sb.from('produits').update({ prix: +e.target.value }).eq('id', p.id); if (error) alert(error.message); else p.prix = +e.target.value; } }) },
+    { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: visibleBox },
+    { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), me.role === 'prof' && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
+  box.replaceChildren(h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Nouveau produit')), f),
+    h('div', { class: 'bar' }, h('button', { onclick: modele }, 'Télécharger le modèle Excel'), h('button', { onclick: () => imp.click() }, 'Importer (Excel ou CSV)'), imp,
+      h('button', { onclick: () => download('produits.csv', toCSV(rows.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, prix: p.prix, stock: p.stock, description: p.description, photo: p.image_url, visible: p.actif ? 'oui' : 'non' })))) }, 'Exporter CSV')),
+    dataTable('produits', cols, rows, { actif: 'oui' }));
+}
+
+// ---------- STOCK ----------
+async function stock(box) {
+  const rows = must(await sb.from('produits').select('*').order('categorie').order('nom'));
+  const mv = must(await sb.from('mouvements_stock').select('created_at,delta,motif,produits(nom,variete),profiles(prenom,nom)').order('created_at', { ascending: false }).limit(500));
+  const adj = async (p, sign) => { const q = parseInt(prompt(`${sign > 0 ? 'Ajouter' : 'Retirer'} combien de ${libP(p)} ?`) || '0'); if (!q) return;
+    const m = prompt('Motif (production, perte, vente directe…)', sign > 0 ? 'production' : 'perte'); if (m === null) return; const { error } = await sb.rpc('ajuster_stock', { p_produit: p.id, p_delta: sign * q, p_motif: m }); if (error) alert(error.message); else show(); };
+  const cols = [
+    { key: 'nom', label: 'Espèce' }, { key: 'variete', label: 'Variété', get: (p) => p.variete || '' }, { key: 'categorie', label: 'Catégorie', type: 'select' },
+    { key: 'stock', label: 'Stock dispo', type: 'num', render: (p) => h('span', { class: p.stock <= 5 ? 'low' : '' }, p.stock) },
+    { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: visibleBox },
+    { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => adj(p, 1) }, '+ Entrée'), h('button', { onclick: () => adj(p, -1) }, '− Sortie')) }];
+  const mcols = [
+    { key: 'd', label: 'Date', get: (m) => m.created_at, render: (m) => new Date(m.created_at).toLocaleString('fr-FR') },
+    { key: 'p', label: 'Produit', get: (m) => (m.produits ? libP(m.produits) : '') }, { key: 'delta', label: 'Δ', type: 'num' },
+    { key: 'motif', label: 'Motif' }, { key: 'par', label: 'Par', get: (m) => (m.profiles ? `${m.profiles.prenom} ${m.profiles.nom}` : 'client (web)') }];
+  box.replaceChildren(h('div', { class: 'bar' }, h('button', { onclick: () => download('stock.csv', toCSV(rows.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, stock: p.stock, visible: p.actif ? 'oui' : 'non' })))) }, 'Exporter CSV')),
+    dataTable('stock', cols, rows, { actif: 'oui' }), h('h3', {}, 'Mouvements de stock'), dataTable('mouvements', mcols, mv));
+}
+
+// ---------- RETRAITS (canal + date) ----------
+async function creneauxView(box) {
+  const canaux = must(await sb.from('canaux').select('*').order('nom'));
+  const rows = must(await sb.from('creneaux').select('id,date,libelle,capacite,actif,canaux(nom)').order('date', { ascending: false }).limit(100));
+  const f = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f));
+    const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null }); if (error) alert(error.message); else show(); } },
+    h('h3', {}, 'Nouveau retrait'), h('div', { class: 'cols' }, h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
+      h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
+  box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Canal', 'Nom', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
+    rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, r.canaux.nom), h('td', {}, r.libelle || ''), h('td', {}, r.capacite ?? '∞'),
+      h('td', {}, h('input', { type: 'checkbox', checked: r.actif, onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } })),
+      h('td', {}, me.role === 'prof' && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ?')) return; const { error } = await sb.from('creneaux').delete().eq('id', r.id); if (error) alert('Impossible (des commandes existent ?) : ' + error.message); else show(); } }, 'Suppr.')))))));
+}
+
+// ---------- CLIENTS (profs + élèves) ----------
+async function clients(box) {
+  const rows = must(await sb.from('clients').select('*').order('created_at', { ascending: false }));
+  const q = h('input', { type: 'search', placeholder: 'Rechercher…' }); const out = h('div', { class: 'scroll' });
+  const draw = () => { const s = q.value.toLowerCase(); out.replaceChildren(h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Tél', 'Âge', 'CSP', me.role === 'prof' ? '' : null].filter((x) => x !== null).map((x) => h('th', {}, x))),
+    rows.filter((c) => Object.values(c).join(' ').toLowerCase().includes(s)).map((c) => h('tr', {}, h('td', {}, `${c.prenom} ${c.nom}`), h('td', {}, c.email), h('td', {}, c.tel || ''), h('td', {}, c.age ?? ''), h('td', {}, c.csp || ''),
+      me.role === 'prof' && h('td', {}, h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer cette fiche (RGPD) ?')) return; const { error } = await sb.from('clients').delete().eq('id', c.id); if (error) alert('Impossible : le client a des commandes (annulez-les/anonymisez).'); else show(); } }, 'Suppr.')))))); };
+  q.oninput = draw; draw();
+  box.replaceChildren(h('div', { class: 'bar' }, q, h('button', { onclick: () => download('clients.csv', toCSV(rows.map(({ id, consentement, ...r }) => r))) }, 'Exporter CSV')), out);
+}
+
+// ---------- SUIVI ÉLÈVES ----------
+async function suivi(box) {
+  const rows = must(await sb.from('vue_suivi_eleves').select('*').order('nom'));
+  box.replaceChildren(h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Nom', 'Actif', 'Commandes validées', 'Commandes préparées', 'CA validé', 'Mouvements de stock'].map((x) => h('th', {}, x))),
+    rows.map((r) => h('tr', {}, h('td', {}, `${r.prenom} ${r.nom}`), h('td', {}, r.actif ? 'oui' : 'non'), h('td', {}, r.commandes_validees), h('td', {}, r.commandes_preparees), h('td', {}, eur(r.ca_valide)), h('td', {}, r.mouvements_stock))))));
+}
+
+// ---------- COMPTES (profs) ----------
+async function gerer(body) {
+  const { data, error } = await sb.functions.invoke('manage-user', { body });
+  if (error) { let m = error.message; try { const j = await error.context.json(); if (j.error) m = j.error; } catch {} throw new Error(m); }
+  if (data?.error) throw new Error(data.error); return data;
+}
+function dialogue(titre, contenu, actions) {
+  const dlg = h('dialog'); const close = () => { dlg.close(); dlg.remove(); };
+  dlg.append(h('h3', { style: 'margin-top:0' }, titre), contenu, h('div', { class: 'bar', style: 'margin-top:12px' }, actions(close), h('button', { type: 'button', onclick: close }, 'Fermer')));
+  document.body.append(dlg); dlg.showModal(); return close;
+}
+function editCompte(r, email) {
+  const prenom = h('input', { value: r.prenom || '' }), nom = h('input', { value: r.nom || '' }), mail = h('input', { type: 'email', value: email || '' }),
+    role = h('select', { disabled: r.id === me.id }, h('option', { value: 'eleve', selected: r.role === 'eleve' }, 'Élève'), h('option', { value: 'prof', selected: r.role === 'prof' }, 'Professeur')), msg = h('p', { class: 'err' });
+  dialogue(`Modifier ${r.prenom} ${r.nom}`, h('div', {}, h('label', {}, 'Prénom', prenom), h('label', {}, 'Nom', nom), h('label', {}, 'E-mail (identifiant de connexion)', mail), h('label', {}, 'Rôle', role), msg),
+    (close) => h('button', { class: 'pri', onclick: async (e) => { e.target.disabled = true; msg.textContent = '';
+      try { await gerer({ action: 'update', user_id: r.id, prenom: prenom.value, nom: nom.value, email: mail.value, role: role.value }); close(); show(); } catch (x) { msg.textContent = x.message; e.target.disabled = false; } } }, 'Enregistrer'));
+}
+function mdpCompte(r) {
+  const pw = h('input', { type: 'text', placeholder: 'Laisser vide pour en générer un', autocomplete: 'off' }), res = h('div');
+  dialogue(`Nouveau mot de passe — ${r.prenom} ${r.nom}`, h('div', {}, h('p', { class: 'mut' }, 'L\'ancien mot de passe sera remplacé immédiatement. Le nouveau ne sera affiché qu\'une fois.'), h('label', {}, 'Nouveau mot de passe (8 caractères minimum)', pw), res),
+    () => h('button', { class: 'pri', onclick: async (e) => { e.target.disabled = true; res.replaceChildren();
+      try { const d = await gerer({ action: 'reset_password', user_id: r.id, password: pw.value }); res.replaceChildren(h('p', { class: 'ok' }, 'Mot de passe modifié. À communiquer maintenant :'), h('p', { class: 'big', style: 'font-family:monospace;user-select:all' }, d.password)); }
+      catch (x) { res.replaceChildren(h('p', { class: 'err' }, x.message)); e.target.disabled = false; } } }, 'Changer le mot de passe'));
+}
+async function supprCompte(r) {
+  if (!confirm(`Supprimer le compte de ${r.prenom} ${r.nom} ?`)) return;
+  try { const d = await gerer({ action: 'delete', user_id: r.id }); alert(d.archive ? 'Ce compte a un historique (ventes, stock, préparations) : il a été désactivé au lieu d\'être supprimé.' : 'Compte supprimé.'); show(); } catch (x) { alert(x.message); }
+}
+async function comptes(box) {
+  const rows = must(await sb.from('profiles').select('*').order('role').order('nom'));
+  let emails = {}, emailErr = ''; try { emails = (await gerer({ action: 'list' })).emails || {}; } catch (x) { emailErr = 'E-mails indisponibles (fonction manage-user non déployée ?) : ' + x.message; }
+  const ta = h('textarea', { rows: 6, style: 'width:100%', placeholder: 'Un élève par ligne :\nprénom;nom;email\nLéa;Martin;lea.martin@exemple.fr' });
+  const role = h('select', {}, h('option', { value: 'eleve' }, 'Élèves'), h('option', { value: 'prof' }, 'Professeurs'));
+  const res = h('div');
+  const go = async () => {
+    const users = ta.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [prenom, nom, email] = l.split(/[;,\t]/).map((x) => x.trim()); return { prenom, nom, email, role: role.value }; });
+    if (!users.length) return; res.textContent = 'Création…';
+    const { data, error } = await sb.functions.invoke('create-user', { body: { users } });
+    if (error) { res.replaceChildren(h('p', { class: 'err' }, error.message)); return; }
+    const l = data.results;
+    res.replaceChildren(h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.'),
+      h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Mot de passe / erreur'].map((x) => h('th', {}, x))), l.map((r) => h('tr', {}, h('td', {}, `${r.prenom || ''} ${r.nom || ''}`), h('td', {}, r.email), h('td', { class: r.error ? 'err' : '' }, r.error || r.password)))),
+      h('button', { onclick: () => download('comptes.csv', toCSV(l.map((r) => ({ prenom: r.prenom, nom: r.nom, email: r.email, mot_de_passe: r.password || '', erreur: r.error || '' })))) }, 'Télécharger CSV'));
+  };
+  const cols = [
+    { key: 'nom', label: 'Nom', get: (r) => `${r.nom || ''} ${r.prenom || ''}`.trim() }, { key: 'email', label: 'E-mail', get: (r) => emails[r.id] || '' },
+    { key: 'role', label: 'Rôle', type: 'select', get: (r) => (r.role === 'prof' ? 'prof' : 'élève') },
+    { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
+    { key: 'act', label: '', sort: false, filter: false, render: (r) => h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer')) }];
+  box.replaceChildren(h('div', { class: 'panel' }, h('h3', {}, 'Créer des comptes en lot'), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
+    emailErr && h('p', { class: 'err' }, emailErr), dataTable('comptes', cols, rows));
+}
+// ---------- FIN DE CAMPAGNE (profs) ----------
+async function sauvegarde() {
+  const dl = (nom, rows) => { if (rows.length) download(`${nom}_${new Date().toISOString().slice(0, 10)}.csv`, toCSV(rows)); };
+  const cmd = must(await sb.from('commandes').select('created_at,statut,total,total_final,substitution,paye,moyen_paiement,paye_at,commentaire_prep,clients(prenom,nom,email),creneaux(date,canaux(nom))').limit(20000));
+  dl('commandes', cmd.map((r) => ({ date: r.created_at, client: `${r.clients.prenom} ${r.clients.nom}`, email: r.clients.email, canal: r.creneaux.canaux.nom, retrait: r.creneaux.date, statut: r.statut, total: r.total, total_final: r.total_final ?? '', paye: r.paye ? 'oui' : 'non', moyen: MOYEN[r.moyen_paiement] || '', commentaire: r.commentaire_prep || '' })));
+  const vc = must(await sb.from('ventes_caisse').select('created_at,paiement,remise,total,annulee,canaux(nom),profiles(prenom,nom)').limit(50000));
+  dl('ventes_caisse', vc.map((r) => ({ date: r.created_at, eleve: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : '', canal: r.canaux?.nom || '', paiement: r.paiement, remise: r.remise, total: r.total, annulee: r.annulee ? 'oui' : '' })));
+  const mv = must(await sb.from('mouvements_stock').select('created_at,delta,motif,produits(nom,variete),profiles(prenom,nom)').order('created_at').limit(100000));
+  dl('mouvements_stock', mv.map((r) => ({ date: r.created_at, produit: r.produits ? libP(r.produits) : '', delta: r.delta, motif: r.motif, par: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : 'client (web)' })));
+  const pr = must(await sb.from('produits').select('nom,variete,categorie,prix,stock,actif'));
+  dl('produits', pr.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, prix: p.prix, stock: p.stock, visible: p.actif ? 'oui' : 'non' })));
+  dl('clients', must(await sb.from('clients').select('prenom,nom,email,tel,age,csp,created_at')));
+  dl('suivi_eleves', must(await sb.from('vue_suivi_eleves').select('*')));
+}
+async function syncAvant() {
+  const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
+  if (error || data?.error) return confirm('La mise à jour du Google Sheet a échoué (' + (data?.error || error.message) + ').\n\nContinuer quand même ? Les chiffres de la campagne ne seront plus récupérables.');
+  return true;
+}
+async function campagne(box) {
+  const demander = (mot) => prompt(`Action irréversible. Tapez ${mot} pour confirmer`) === mot;
+  const sortie = h('p', { class: 'ok' }), erreur = (x) => { sortie.className = 'err'; sortie.textContent = x.message; };
+  const ok = (t) => { sortie.className = 'ok'; sortie.textContent = t; };
+  const btn = (label, fn, cls = 'bad') => h('button', { class: cls, onclick: async (e) => { e.target.disabled = true; try { await fn(); } catch (x) { erreur(x); } e.target.disabled = false; } }, label);
+  box.replaceChildren(
+    h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Fin de campagne'),
+      h('p', {}, 'Le changement d\'année est automatique : une campagne va de septembre à août (production en automne, ventes au printemps). Les nouveaux stocks et ventes comptent tout de suite pour la campagne suivante, et le Google Sheet crée tout seul l\'onglet de la nouvelle année. Il n\'y a rien à régler.'),
+      h('p', { class: 'mut' }, 'Avant toute suppression : la mise à jour du Google Sheet est lancée automatiquement, et une sauvegarde CSV peut être téléchargée.'),
+      btn('Télécharger une sauvegarde (CSV)', async () => { await sauvegarde(); ok('Sauvegarde téléchargée (plusieurs fichiers : autorisez les téléchargements multiples si le navigateur le demande).'); }, 'pri')),
+    h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Élèves'),
+      h('p', { class: 'mut' }, 'Désactiver : plus de connexion possible, historique conservé. Supprimer : comptes effacés ; ceux qui ont un historique sont anonymisés (« Ancien élève ») et bloqués.'),
+      h('div', { class: 'bar' },
+        btn('Désactiver tous les élèves', async () => { if (!confirm('Désactiver TOUS les comptes élèves ?')) return; const { data, error } = await sb.rpc('archiver_eleves'); if (error) throw error; ok(data + ' compte(s) désactivé(s).'); }),
+        btn('Supprimer tous les comptes élèves', async () => { if (!demander('SUPPRIMER')) return; const d = await gerer({ action: 'purge_eleves' }); ok(`${d.supprimes} compte(s) supprimé(s), ${d.archives} anonymisé(s).`); }))),
+    h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Commandes et ventes'),
+      h('p', { class: 'mut' }, 'Supprime toutes les commandes en ligne et toutes les ventes de caisse (le catalogue, le stock et les fiches clients restent). Refusé s\'il reste des commandes non retirées ou des virements à recevoir.'),
+      btn('Supprimer toutes les commandes et ventes', async () => { if (!demander('SUPPRIMER')) return; if (!(await syncAvant())) return; const { data, error } = await sb.rpc('purger_commandes'); if (error) throw error; ok(`${data.commandes} commande(s) et ${data.ventes_caisse} vente(s) de caisse supprimées.`); })),
+    h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Tout supprimer et repartir à zéro'),
+      h('p', { class: 'mut' }, 'Supprime les commandes, les ventes, tout le catalogue et le stock, les retraits et les comptes élèves. Sont conservés : les comptes professeurs, les canaux de vente et les fiches clients. Une sauvegarde CSV est téléchargée avant, et le Google Sheet est mis à jour.'),
+      btn('Tout supprimer — nouvelle campagne', async () => {
+        if (!demander('NOUVELLE CAMPAGNE')) return;
+        if (!(await syncAvant())) return;
+        await sauvegarde();
+        const { data, error } = await sb.rpc('nouvelle_campagne'); if (error) throw error;
+        const d = await gerer({ action: 'purge_eleves' });
+        ok(`Terminé : ${data.commandes} commande(s), ${data.ventes_caisse} vente(s), ${data.produits} produit(s) supprimés ; ${d.supprimes} compte(s) élève supprimé(s), ${d.archives} anonymisé(s).`); })),
+    sortie);
+}
+start();

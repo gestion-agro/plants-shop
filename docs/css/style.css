@@ -60,3 +60,14 @@ footer{color:var(--mut);font-size:.9rem}
 .pill.low{background:#b4402b22;color:var(--bad)}.pill.zero{background:#8883;color:var(--mut)}
 .tile.out{opacity:.5}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}.chips button{border-radius:99px;padding:5px 12px;font-size:.88rem}.chips button.on{background:var(--gold);border-color:var(--gold);color:#2b1f00}
+/* tableaux triables avec en-tête fixe et filtres par colonne */
+.dt{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--bd);border-radius:12px;overflow:visible}
+.dt thead th:first-child{border-top-left-radius:11px}.dt thead th:last-child{border-top-right-radius:11px}
+.dt thead th{position:sticky;top:var(--hh,60px);z-index:3;background:var(--ac2);vertical-align:top;padding:8px 8px 6px;box-shadow:0 1px 0 var(--bd)}
+.dt th .lab{display:flex;gap:4px;align-items:center;cursor:pointer;user-select:none;white-space:nowrap}.dt th .lab:hover{color:var(--ink)}
+.dt th input,.dt th select{width:100%;min-width:70px;padding:4px 6px;font-size:.82rem;margin-top:5px;border-radius:8px;font-weight:400;text-transform:none;letter-spacing:0}
+.dt td{vertical-align:middle}.dt .num{text-align:right}
+.dt-info{color:var(--mut);font-size:.88rem;margin:4px 0 8px}
+.prep-ok{background:#2f6b3f1c}.prep-ko{background:#b4402b1c}
+.prepbanner{background:var(--gold);color:#2b1f00;border-radius:12px;padding:10px 14px;margin-bottom:14px;font-weight:600}
+.prep-warn{background:#e9a93b2e}

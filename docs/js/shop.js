@@ -9,7 +9,8 @@ async function load() {
   if (error) { document.getElementById('liste').append(h('p', { class: 'err' }, 'Chargement impossible : ' + error.message)); return; }
   produits = data;
   const cats = [...new Set(produits.map((p) => p.categorie))];
-  document.getElementById('cat').append(...cats.map((c) => h('option', { value: c }, c)));
+  const sel = document.getElementById('cat'), cur = sel.value;
+  sel.replaceChildren(h('option', { value: '' }, 'Toutes catégories'), ...cats.map((c) => h('option', { value: c }, c))); sel.value = cats.includes(cur) ? cur : '';
   render();
 }
 function render() {
@@ -48,11 +49,25 @@ function toast(msg) {
 document.getElementById('q').addEventListener('input', render);
 document.getElementById('cat').addEventListener('change', render);
 
+// retire du panier les produits devenus indisponibles (masqués / épuisés) et limite aux stocks actuels
+function nettoiePanier() {
+  const retires = [];
+  for (const [id, q] of Object.entries(cart)) {
+    const p = produits.find((x) => x.id === id);
+    if (!p || p.stock <= 0) { retires.push(p ? p.nom : 'un produit'); delete cart[id]; }
+    else if (q > p.stock) { cart[id] = p.stock; retires.push(`${p.nom} (quantité réduite à ${p.stock})`); }
+  }
+  save(); return retires;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.getElementById('dlg').open) load(); });
+setInterval(() => { if (!document.hidden && !document.getElementById('dlg').open) load(); }, 60000);
 document.getElementById('cartbtn').addEventListener('click', async () => {
+  await load(); const retires = nettoiePanier();
   const { data, error } = await sb.from('creneaux').select('id,date,libelle,capacite,canaux(nom)').eq('actif', true).order('date');
   creneauxErr = error ? error.message : '';
   creneaux = data || [];
   openCart();
+  if (retires.length) toast('Panier mis à jour — plus disponible : ' + retires.join(', '));
 });
 function openCart() {
   const f = document.getElementById('cartform'); f.replaceChildren();
@@ -68,7 +83,7 @@ function openCart() {
     h('table', {}, lines.map(([p, q]) => h('tr', {}, h('td', {}, p.nom + (p.variete ? ' ' + p.variete : '')),
       h('td', {}, h('input', { type: 'number', min: 0, max: p.stock, value: q, style: 'width:70px', onchange: (e) => { const v = Math.max(0, Math.min(+e.target.value || 0, p.stock)); if (v) cart[p.id] = v; else delete cart[p.id]; save(); openCart(); } })),
       h('td', {}, eur(p.prix * q))))),
-    h('p', {}, h('b', {}, 'Total : ' + eur(total)), ' — paiement sur place'),
+    h('p', {}, h('b', {}, 'Total : ' + eur(total)), ' — paiement sur place (espèces ou carte bancaire ; virement pour les CSE ; chèques non acceptés)'),
     h('label', {}, 'Canal et date de retrait', sel),
     creneauxErr ? h('p', { class: 'err' }, 'Retraits non chargés : ' + creneauxErr) : !creneaux.length ? h('p', { class: 'err' }, 'Aucun retrait n\'est ouvert pour le moment. Revenez bientôt !') : '',
     h('div', { class: 'cols' }, I('Prénom', 'prenom', { required: true, autocomplete: 'given-name' }), I('Nom', 'nom', { required: true, autocomplete: 'family-name' }),
@@ -76,14 +91,17 @@ function openCart() {
       I('Âge', 'age', { type: 'number', min: 5, max: 120 }),
       h('label', {}, 'Catégorie socio-professionnelle', h('select', { name: 'csp' }, h('option', { value: '' }, '—'),
         ['Agriculteur exploitant', 'Artisan, commerçant, chef d’entreprise', 'Cadre, profession intellectuelle supérieure', 'Profession intermédiaire', 'Employé', 'Ouvrier', 'Retraité', 'Étudiant / lycéen', 'Sans activité'].map((x) => h('option', { value: x }, x))))),
+    h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'subst' }), h('span', {}, 'Si un plant venait à manquer, j’autorise le lycée à le remplacer par un autre plant équivalent (au même prix).')),
     h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'consent', required: true }),
       h('span', {}, 'J’accepte que mes données (identité, contact, âge, CSP) soient enregistrées par le lycée pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment. ', h('a', { href: 'mentions.html', target: '_blank' }, 'En savoir plus'))),
     msg, h('div', { class: 'bar' }, submit, h('button', { value: 'x', formnovalidate: true }, 'Fermer')));
   f.onsubmit = async (e) => {
     if (e.submitter !== submit) return; e.preventDefault(); submit.disabled = true; msg.textContent = '';
+    await load(); const rt = nettoiePanier();
+    if (rt.length) { openCart(); toast('Panier mis à jour — plus disponible : ' + rt.join(', ') + '. Vérifiez-le puis validez de nouveau.'); return; }
     const d = Object.fromEntries(new FormData(f));
     const { data, error } = await sb.rpc('passer_commande', {
-      p_client: { prenom: d.prenom, nom: d.nom, email: d.email, tel: d.tel, age: d.age, csp: d.csp, consentement: !!d.consent },
+      p_client: { prenom: d.prenom, nom: d.nom, email: d.email, tel: d.tel, age: d.age, csp: d.csp, consentement: !!d.consent, substitution: !!d.subst },
       p_creneau: d.creneau, p_lignes: lines.map(([p, q]) => ({ produit_id: p.id, quantite: q })) });
     if (error) { msg.textContent = error.message; submit.disabled = false; return; }
     cart = {}; save();

@@ -3,7 +3,8 @@ let me = null, produits = [], canaux = [], ticket = {}, paiement = 'especes', na
 const QK = 'caisse_file', CK = 'caisse_canal', FK = 'caisse_fav';
 const getQ = () => { try { return JSON.parse(localStorage.getItem(QK) || '[]'); } catch { return []; } };
 const setQ = (q) => { try { localStorage.setItem(QK, JSON.stringify(q)); } catch {} };
-const PAY = { especes: 'Espèces', cb: 'Carte', cheque: 'Chèque' };
+const PAY = { especes: 'Espèces', cb: 'Carte' };   // chèques interdits (Trésor public)
+let lastErr = '';
 const isNet = (e) => !navigator.onLine || /fetch|network|load failed/i.test(e?.message || '');
 
 async function start() {
@@ -11,10 +12,13 @@ async function start() {
   if (!session) return loginView();
   const { data: p } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
   if (!p || !p.actif) { app.replaceChildren(h('p', { class: 'err' }, 'Compte non autorisé ou désactivé.')); return; }
-  me = p; document.getElementById('who').textContent = `${p.prenom} ${p.nom}`; document.getElementById('out').hidden = false;
+  me = p; document.getElementById('who').textContent = `${p.prenom} ${p.nom}`; document.getElementById('out').hidden = false; addAccountButton();
+  const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', p.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
+  if (pend && pend.length) { document.getElementById('out').onclick = async () => { await sb.auth.signOut(); location.reload(); }; app.replaceChildren(h('div', { class: 'prepbanner' }, '⏳ Une préparation de commande est en cours sur votre compte : terminez-la avant d\'utiliser la caisse.'), h('a', { href: 'admin.html', class: 'pri', style: 'display:inline-block;padding:10px 16px;border-radius:12px;background:var(--ac);color:#fff;text-decoration:none' }, 'Aller à la préparation')); return; }
   document.getElementById('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
   canaux = (await sb.from('canaux').select('*').order('nom')).data || [];
   await loadProduits(); render(); flush(); setInterval(flush, 30000); window.addEventListener('online', flush);
+  setInterval(refresh, 20000); document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 }
 function loginView() {
   const msg = h('p', { class: 'err' });
@@ -31,6 +35,20 @@ async function loadProduits() {
   for (const v of getQ()) for (const l of v.lignes) { const p = produits.find((x) => x.id === l.produit_id); if (p) p.stock = Math.max(0, p.stock - l.quantite); }
 }
 const lib = (p) => p.nom + (p.variete ? ' ' + p.variete : '');
+// recharge catalogue et stock (produits masqués ou épuisés par un autre poste) et nettoie le ticket
+async function refresh() {
+  if (!me || document.hidden) return;
+  const avant = new Map(produits.map((p) => [p.id, lib(p)]));
+  await loadProduits();
+  const retires = [];
+  for (const id of Object.keys(ticket)) {
+    const p = produits.find((x) => x.id === id);
+    if (!p) { retires.push(avant.get(id) || 'un produit'); delete ticket[id]; }
+    else if (ticket[id] > p.stock) { retires.push(`${lib(p)} (stock ${p.stock})`); if (p.stock > 0) ticket[id] = p.stock; else delete ticket[id]; }
+  }
+  if (window.drawNav) { drawNav(); drawGrid(); window.drawTicket && window.drawTicket(); }
+  if (retires.length) flash('Ticket mis à jour — plus disponible : ' + retires.join(', '));
+}
 const sous = () => Object.entries(ticket).reduce((a, [id, q]) => a + q * (produits.find((p) => p.id === id)?.prix || 0), 0);
 
 function render() {
@@ -80,13 +98,16 @@ function render() {
     go.disabled = !ids.length;
   }
   async function encaisser() {
-    msg.textContent = ''; const ids = Object.keys(ticket); if (!ids.length) return;
+    msg.textContent = ''; if (!Object.keys(ticket).length) return;
+    const avant = JSON.stringify(ticket); await refresh();
+    if (JSON.stringify(ticket) !== avant) { msg.textContent = 'Des produits ne sont plus disponibles (masqués ou stock modifié) : le ticket a été mis à jour. Vérifiez puis encaissez de nouveau.'; return; }
+    const ids = Object.keys(ticket); if (!ids.length) return;
     const trop = ids.map((id) => produits.find((x) => x.id === id)).filter((p) => p && ticket[p.id] > p.stock);
     if (trop.length) { msg.textContent = 'Stock insuffisant : ' + trop.map((p) => `${lib(p)} (${p.stock})`).join(', ') + '. Rafraîchissez le stock (↻) ou retirez ces lignes.'; return; }
     const vente = { id: crypto.randomUUID(), lignes: ids.map((id) => ({ produit_id: id, quantite: ticket[id] })), paiement, canal: canalSel.value || null, remise: +remise.value || 0, date: new Date().toISOString(), total: Math.max(0, sous() - (+remise.value || 0)) };
     go.disabled = true;
     const ok = await envoyer(vente);
-    if (ok === 'refuse') { msg.textContent = 'Vente refusée par le serveur (voir la console).'; go.disabled = false; return; }
+    if (ok === 'refuse') { msg.replaceChildren('Vente refusée : ' + lastErr + ' ', /préparation/i.test(lastErr) ? h('a', { href: 'admin.html' }, '→ Aller terminer la préparation') : ''); go.disabled = false; return; }
     if (ok === 'file') { const q = getQ(); q.push(vente); setQ(q); }
     for (const l of vente.lignes) { const p = produits.find((x) => x.id === l.produit_id); if (p) p.stock = Math.max(0, p.stock - l.quantite); }
     flash(`✔ ${eur(vente.total)} encaissé (${PAY[vente.paiement]})` + (ok === 'file' ? ' — enregistré hors ligne' : ''));
@@ -96,13 +117,14 @@ function render() {
   tk.append(h('h3', { style: 'margin-top:0' }, 'Ticket'), canalSel, lines, h('div', { class: 'bar', style: 'align-items:center' }, h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, 'Remise €', remise)), totalEl, pay, h('div', { class: 'bar', style: 'align-items:center' }, recu, rendu), msg, go,
     h('div', { class: 'bar', style: 'margin-top:8px' }, h('button', { onclick: () => { ticket = {}; drawTicket(); } }, 'Vider le ticket')));
   const resumeBox = h('div', { class: 'panel' });
+  window.drawTicket = drawTicket;
   window.resume = async () => {
     const t0 = new Date(); t0.setHours(0, 0, 0, 0);
     const { data } = await sb.from('ventes_caisse').select('id,created_at,paiement,total,annulee,profiles(prenom)').gte('created_at', t0.toISOString()).order('created_at', { ascending: false });
     const rows = (data || []).filter((v) => !v.annulee), by = {}; for (const v of rows) by[v.paiement] = (by[v.paiement] || 0) + Number(v.total);
     const tot = rows.reduce((a, v) => a + Number(v.total), 0);
     resumeBox.replaceChildren(h('h3', { style: 'margin-top:0' }, 'Ventes du jour'), h('p', {}, `${rows.length} vente(s) — `, h('b', {}, eur(tot)), ' — ', Object.entries(PAY).map(([k, v]) => `${v} ${eur(by[k] || 0)}`).join(' · ')),
-      h('div', { class: 'scroll' }, h('table', {}, rows.slice(0, 12).map((v) => h('tr', {}, h('td', {}, new Date(v.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })), h('td', {}, v.profiles?.prenom || ''), h('td', {}, PAY[v.paiement]), h('td', {}, eur(v.total)),
+      h('div', { class: 'scroll' }, h('table', {}, rows.slice(0, 12).map((v) => h('tr', {}, h('td', {}, new Date(v.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })), h('td', {}, v.profiles?.prenom || ''), h('td', {}, PAY[v.paiement] || v.paiement), h('td', {}, eur(v.total)),
         h('td', {}, me.role === 'prof' && h('button', { class: 'bad', onclick: async () => { if (!confirm('Annuler cette vente et remettre le stock ?')) return; const { error } = await sb.rpc('annuler_vente_caisse', { p_id: v.id }); if (error) alert(error.message); else { await loadProduits(); drawNav(); drawGrid(); resume(); } } }, 'Annuler')))))));
   };
   const dlg = h('dialog', {}, resumeBox, h('div', { class: 'bar', style: 'margin-top:10px' }, h('button', { onclick: () => dlg.close() }, 'Fermer')));
