@@ -30,10 +30,10 @@ async function show() {
   const body = h('div');
   const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', me.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
   if (pend && pend.length) { app.replaceChildren(body); return prepScreen(body, pend[0]).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message))); }
-  const tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
+  const tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['canaux', 'Canaux'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
   if (estProf()) tabs.push(['comptes', 'Comptes'], ['structure', 'Structure'], ['campagne', 'Fin de campagne']);
   app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: tab === k ? 'on' : '', onclick: () => { tab = k; show(); } }, l))), body);
-  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, structure: structureView, campagne })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
+  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
 }
 const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
 
@@ -329,6 +329,30 @@ async function creneauxView(box) {
     rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, r.heure_debut ? r.heure_debut.slice(0, 5) + (r.heure_fin ? '–' + r.heure_fin.slice(0, 5) : '') : ''), h('td', {}, r.canaux.nom), h('td', {}, (r.libelle || '') + (r.prive ? ' 🔒 privée' : '')), h('td', {}, r.capacite ?? '∞'),
       h('td', {}, h('input', { type: 'checkbox', checked: r.actif, onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } })),
       h('td', {}, r.prive && h('button', { onclick: () => lienPrive(r.id) }, 'Copier le lien'), estProf() && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ce retrait ?')) return; const { error } = await sb.rpc('supprimer_retrait', { p_id: r.id }); if (error) alert(error.message); else show(); } }, 'Suppr.')))))));
+}
+
+
+// ---------- CANAUX DE VENTE (professeurs) ----------
+async function canauxView(box) {
+  const rows = must(await sb.from('canaux').select('*').order('nom'));
+  const msg = h('p', { class: 'err' });
+  const f = h('form', { class: 'panel', onsubmit: async (e) => {
+    e.preventDefault(); const nom = f.nom.value.trim(); if (!nom) return;
+    const { error } = await sb.from('canaux').insert({ nom });
+    if (error) { msg.textContent = error.code === '23505' ? 'Ce canal existe déjà.' : error.message; return; }
+    notif('Canal ajouté'); show(); } },
+    h('h2', {}, 'Nouveau canal de vente'),
+    h('p', { class: 'mut' }, 'Un canal = un lieu ou un type de vente (marché, magasin partenaire, comité d\'entreprise…). Il devient disponible pour créer des retraits et à la caisse.'),
+    h('label', {}, 'Nom du canal', h('input', { name: 'nom', required: true, maxlength: 60, placeholder: 'ex. Marché de Romans' })), msg, h('button', { class: 'pri' }, 'Ajouter'));
+  const ligne = (c) => h('tr', {}, h('td', {}, c.nom), h('td', {},
+    h('button', { onclick: async () => { const n = prompt('Nouveau nom du canal :', c.nom); if (!n || !n.trim() || n.trim() === c.nom) return;
+      const { error } = await sb.from('canaux').update({ nom: n.trim() }).eq('id', c.id); if (error) { notif(error.message); return; } notif('Canal renommé'); show(); } }, 'Renommer'),
+    h('button', { class: 'bad', onclick: async () => { if (!confirm(`Supprimer le canal « ${c.nom} » ?`)) return;
+      const { error } = await sb.from('canaux').delete().eq('id', c.id);
+      if (error) { notif(error.code === '23503' ? 'Impossible : ce canal est déjà utilisé par des retraits ou des ventes. Renommez-le plutôt.' : error.message); return; }
+      notif('Canal supprimé'); show(); } }, 'Supprimer')));
+  box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Canal', ''].map((x) => h('th', {}, x))), rows.map(ligne))),
+    h('p', { class: 'mut' }, 'Google Sheet : les 5 premiers canaux (Marché, Super U, CSE, Magasin du lycée, Vente interne) ont leur colonne ; tous les autres sont regroupés dans « Autres canaux ».'));
 }
 
 // ---------- CLIENTS (profs + élèves) ----------
