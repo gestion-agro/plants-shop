@@ -13,6 +13,7 @@ async function start() {
   const { data: p } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
   if (!p || !p.actif) { app.replaceChildren(h('p', { class: 'err' }, 'Compte non autorisé ou désactivé.')); return; }
   me = p; document.getElementById('who').textContent = `${p.prenom} ${p.nom}`; document.getElementById('out').hidden = false; addAccountButton();
+  if (!window._al) window._al = autoLogout({ minutes: 60 });
   const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', p.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
   if (pend && pend.length) { document.getElementById('out').onclick = async () => { await sb.auth.signOut(); location.reload(); }; app.replaceChildren(h('div', { class: 'prepbanner' }, '⏳ Une préparation de commande est en cours sur votre compte : terminez-la avant d\'utiliser la caisse.'), h('a', { href: 'admin.html', class: 'pri', style: 'display:inline-block;padding:10px 16px;border-radius:12px;background:var(--ac);color:#fff;text-decoration:none' }, 'Aller à la préparation')); return; }
   document.getElementById('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
@@ -116,7 +117,7 @@ function render() {
     try { const f = JSON.parse(localStorage.getItem(FK) || '{}'); for (const l of vente.lignes) f[l.produit_id] = (f[l.produit_id] || 0) + l.quantite; localStorage.setItem(FK, JSON.stringify(f)); } catch {}
     ticket = {}; remise.value = 0; recu.value = ''; drawNav(); drawGrid(); drawTicket(); majSync(); resume();
   }
-  tk.append(h('h3', { style: 'margin-top:0' }, 'Ticket'), canalSel, lines, h('div', { class: 'bar', style: 'align-items:center' }, h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, 'Remise €', remise)), totalEl, pay, h('div', { class: 'bar', style: 'align-items:center' }, recu, rendu), msg, go,
+  tk.append(h('h2', { style: 'margin-top:0' }, 'Ticket'), canalSel, lines, h('div', { class: 'bar', style: 'align-items:center' }, h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, 'Remise €', remise)), totalEl, pay, h('div', { class: 'bar', style: 'align-items:center' }, recu, rendu), msg, go,
     h('div', { class: 'bar', style: 'margin-top:8px' }, h('button', { onclick: () => { ticket = {}; drawTicket(); } }, 'Vider le ticket')));
   const resumeBox = h('div', { class: 'panel' });
   window.drawTicket = drawTicket;
@@ -125,7 +126,7 @@ function render() {
     const { data } = await sb.from('ventes_caisse').select('id,created_at,paiement,total,annulee,profiles(prenom)').gte('created_at', t0.toISOString()).order('created_at', { ascending: false });
     const rows = (data || []).filter((v) => !v.annulee), by = {}; for (const v of rows) by[v.paiement] = (by[v.paiement] || 0) + Number(v.total);
     const tot = rows.reduce((a, v) => a + Number(v.total), 0);
-    resumeBox.replaceChildren(h('h3', { style: 'margin-top:0' }, 'Ventes du jour'), h('p', {}, `${rows.length} vente(s) — `, h('b', {}, eur(tot)), ' — ', Object.entries(PAY).map(([k, v]) => `${v} ${eur(by[k] || 0)}`).join(' · ')),
+    resumeBox.replaceChildren(h('h2', { style: 'margin-top:0' }, 'Ventes du jour'), h('p', {}, `${rows.length} vente(s) — `, h('b', {}, eur(tot)), ' — ', Object.entries(PAY).map(([k, v]) => `${v} ${eur(by[k] || 0)}`).join(' · ')),
       h('div', { class: 'scroll' }, h('table', {}, rows.slice(0, 12).map((v) => h('tr', {}, h('td', {}, new Date(v.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })), h('td', {}, v.profiles?.prenom || ''), h('td', {}, PAY[v.paiement] || v.paiement), h('td', {}, eur(v.total)),
         h('td', {}, (me.role === 'prof' || me.role === 'admin') && h('button', { class: 'bad', onclick: async () => { if (!confirm('Annuler cette vente et remettre le stock ?')) return; const { error } = await sb.rpc('annuler_vente_caisse', { p_id: v.id }); if (error) alert(error.message); else { await loadProduits(); drawNav(); drawGrid(); resume(); } } }, 'Annuler')))))));
   };

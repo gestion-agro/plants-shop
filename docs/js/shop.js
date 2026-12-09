@@ -5,6 +5,9 @@ const save = () => { try { localStorage.setItem('cart', JSON.stringify(cart)); }
 const ICON = { 'maraîcher': '🍅', 'fleurs': '🌸', 'aromatiques': '🌿' };
 
 const norm = (x) => String(x || '').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+// 14:00:00 -> 14h ; 14:30:00 -> 14h30
+const hh = (t) => { if (!t) return ''; const [a, b] = t.split(':'); return +a + 'h' + (b && b !== '00' ? b : ''); };
+const quand = (c) => dfr(c.date) + (c.heure_debut ? (c.heure_fin ? `, de ${hh(c.heure_debut)} à ${hh(c.heure_fin)}` : `, à partir de ${hh(c.heure_debut)}`) : '');
 let cat = '', structNom = 'la boutique';
 sb.rpc('lire_structure').then(({ data }) => { if (data && data.nom) structNom = data.nom; });
 async function load() {
@@ -82,13 +85,13 @@ const VP = (new URLSearchParams(location.search).get('vente') || '').trim();
   if (!new URLSearchParams(location.search).has('vente')) return;
   const { data } = /^[0-9a-f-]{36}$/i.test(VP) ? await sb.rpc('lire_vente_privee', { p_id: VP }) : { data: null };
   const b = h('aside', { class: 'vp' });
-  if (data) { vente = data; b.append(h('b', {}, 'Vente privée' + (data.libelle ? ' – ' + data.libelle : '')), h('span', {}, ` Retrait le ${dfr(data.date)}. Vos plants seront préparés pour cette date.`)); }
+  if (data) { vente = data; b.append(h('b', {}, 'Vente privée' + (data.libelle ? ' – ' + data.libelle : '')), h('span', {}, ` Retrait le ${quand(data)}. Vos plants seront préparés pour cette date.`)); }
   else { b.classList.add('off'); b.append(h('b', {}, 'Ce lien de vente privée n’est plus valide.'), h('span', {}, ' Vous pouvez réserver depuis la boutique ci-dessous.')); }
   document.querySelector('main').prepend(b);
 })();
 document.getElementById('cartbtn').addEventListener('click', async () => {
   await load(); const retires = nettoiePanier();
-  const { data, error } = await sb.from('creneaux').select('id,date,libelle,capacite,canaux(nom)').eq('actif', true).order('date');
+  const { data, error } = await sb.from('creneaux').select('id,date,heure_debut,heure_fin,libelle,capacite,canaux(nom)').eq('actif', true).order('date');
   creneauxErr = error ? error.message : '';
   creneaux = data || [];
   openCart();
@@ -101,15 +104,15 @@ function openCart() {
   const total = lines.reduce((a, [p, q]) => a + p.prix * q, 0);
   const msg = h('p', { class: 'err', role: 'alert' });
   const sel = h('select', { name: 'creneau', required: true }, h('option', { value: '' }, '— choisir —'),
-    creneaux.map((c) => h('option', { value: c.id }, `${c.canaux?.nom ?? 'Retrait'}${c.libelle ? ' – ' + c.libelle : ''} — ${dfr(c.date)}`)));
+    creneaux.map((c) => h('option', { value: c.id }, `${c.canaux?.nom ?? 'Retrait'}${c.libelle ? ' – ' + c.libelle : ''} — ${quand(c)}`)));
   const I = (label, name, attrs = {}) => h('label', {}, label, h('input', { name, ...attrs }));
   const submit = h('button', { class: 'pri', type: 'submit' }, 'Valider la réservation');
   f.append(h('h3', {}, 'Mon panier'),
     h('table', {}, lines.map(([p, q]) => h('tr', {}, h('td', {}, p.nom + (p.variete ? ' ' + p.variete : '')),
-      h('td', {}, h('input', { type: 'number', min: 0, max: p.stock, value: q, style: 'width:70px', onchange: (e) => { const v = Math.max(0, Math.min(+e.target.value || 0, p.stock)); if (v) cart[p.id] = v; else delete cart[p.id]; save(); openCart(); } })),
+      h('td', {}, h('input', { type: 'number', min: 0, max: p.stock, value: q, style: 'width:70px', 'aria-label': `Quantité de ${p.nom}`, onchange: (e) => { const v = Math.max(0, Math.min(+e.target.value || 0, p.stock)); if (v) cart[p.id] = v; else delete cart[p.id]; save(); openCart(); } })),
       h('td', {}, eur(p.prix * q))))),
     h('p', {}, h('b', {}, 'Total : ' + eur(total)), ' — paiement sur place (espèces ou carte bancaire ; virement pour les CSE ; chèques non acceptés)'),
-    vente ? h('p', {}, h('b', {}, 'Retrait : '), `${vente.canal}${vente.libelle ? ' – ' + vente.libelle : ''} — ${dfr(vente.date)}`, h('input', { type: 'hidden', name: 'creneau', value: vente.id })) : h('label', {}, 'Canal et date de retrait', sel),
+    vente ? h('p', {}, h('b', {}, 'Retrait : '), `${vente.canal}${vente.libelle ? ' – ' + vente.libelle : ''} — ${quand(vente)}`, h('input', { type: 'hidden', name: 'creneau', value: vente.id })) : h('label', {}, 'Canal et date de retrait', sel),
     vente ? '' : creneauxErr ? h('p', { class: 'err' }, 'Retraits non chargés : ' + creneauxErr) : !creneaux.length ? h('p', { class: 'err' }, 'Aucun retrait n\'est ouvert pour le moment. Revenez bientôt !') : '',
     h('div', { class: 'cols' }, I('Prénom', 'prenom', { required: true, autocomplete: 'given-name' }), I('Nom', 'nom', { required: true, autocomplete: 'family-name' }),
       I('E-mail', 'email', { type: 'email', required: true, autocomplete: 'email' }), I('Téléphone', 'tel', { type: 'tel', autocomplete: 'tel' }),

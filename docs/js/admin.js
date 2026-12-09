@@ -10,6 +10,7 @@ async function start() {
   const { data: p } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
   if (!p || !p.actif) { app.replaceChildren(h('p', { class: 'err' }, 'Compte non autorisé ou désactivé. Contactez un professeur.')); document.getElementById('out').hidden = false; return; }
   me = p; document.getElementById('who').textContent = `${p.prenom} ${p.nom} (${ROLE[p.role] || p.role})`; document.getElementById('out').hidden = false; addAccountButton();
+  if (!window._al) window._al = autoLogout({ minutes: 30 });
   show();
 }
 document.getElementById('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
@@ -156,8 +157,8 @@ async function ventesCaisse(box) {
     const parProd = {}; ok.forEach((r) => r.ventes_caisse_lignes.forEach((l) => { const k = l.produits.nom + (l.produits.variete ? ' — ' + l.produits.variete : ''); parProd[k] = parProd[k] || { q: 0, ca: 0 }; parProd[k].q += l.quantite; parProd[k].ca += l.quantite * l.prix_unitaire; }));
     out.replaceChildren(
       h('div', { class: 'panel' }, h('b', {}, `${ok.length} vente(s) — ${eur(sum(() => true))}`), h('p', { class: 'mut' }, Object.entries(PAYL).filter(([k]) => k !== 'cheque' || sum((r) => r.paiement === k) > 0).map(([k, v]) => `${v} ${eur(sum((r) => r.paiement === k))}`).join(' · ') + '  |  ' + Object.entries(parCanal).map(([k, v]) => `${k} ${eur(v)}`).join(' · '))),
-      h('h3', {}, 'Par produit'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Produit', 'Quantité', 'CA'].map((x) => h('th', {}, x))), Object.entries(parProd).sort((x, y) => y[1].q - x[1].q).map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v.q), h('td', {}, eur(v.ca)))))),
-      h('h3', {}, 'Toutes les ventes'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Par', 'Canal', 'Paiement', 'Remise', 'Total', ''].map((x) => h('th', {}, x))), rows.map((r) => h('tr', { style: r.annulee ? 'opacity:.5;text-decoration:line-through' : '' },
+      h('h2', {}, 'Par produit'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Produit', 'Quantité', 'CA'].map((x) => h('th', {}, x))), Object.entries(parProd).sort((x, y) => y[1].q - x[1].q).map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v.q), h('td', {}, eur(v.ca)))))),
+      h('h2', {}, 'Toutes les ventes'), h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Par', 'Canal', 'Paiement', 'Remise', 'Total', ''].map((x) => h('th', {}, x))), rows.map((r) => h('tr', { style: r.annulee ? 'opacity:.5;text-decoration:line-through' : '' },
         h('td', {}, new Date(r.created_at).toLocaleString('fr-FR')), h('td', {}, r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : ''), h('td', {}, r.canaux?.nom || ''), h('td', {}, PAYL[r.paiement]), h('td', {}, Number(r.remise) ? eur(r.remise) : ''), h('td', {}, eur(r.total)), h('td', {}, r.annulee ? 'annulée' : ''))))),
       h('button', { onclick: () => download('ventes_caisse.csv', toCSV(rows.map((r) => ({ date: r.created_at, eleve: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : '', canal: r.canaux?.nom || '', paiement: PAYL[r.paiement], remise: r.remise, total: r.total, annulee: r.annulee ? 'oui' : '' })))) }, 'Exporter CSV'));
   }
@@ -199,7 +200,7 @@ function editProduit(p) {
       if (error) throw error;
       if (toutes.checked) { const r2 = await sb.from('produits').update({ image_url: image }).eq('nom', p.nom); if (r2.error) throw r2.error; }
       dlg.close(); dlg.remove(); show(); } catch (x) { msg.textContent = x.message; save.disabled = false; } } },
-    h('h3', {}, 'Modifier le produit'), h('div', { class: 'cols' }, F('Espèce', nom), F('Variété', variete), F('Catégorie', cat), F('Prix TTC €', prix)),
+    h('h2', {}, 'Modifier le produit'), h('div', { class: 'cols' }, F('Espèce', nom), F('Variété', variete), F('Catégorie', cat), F('Prix TTC €', prix)),
     F('Description (Entrée = nouvelle ligne)', desc), F('Lien de la photo (URL) — vider pour retirer la photo', url), F('ou importer une nouvelle photo (remplace le lien)', file),
     h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, toutes, `Utiliser cette photo pour toutes les variétés de « ${p.nom} »`),
     p.image_url && h('img', { src: p.image_url, alt: '', style: 'max-height:90px;margin-top:6px;border-radius:8px' }), msg,
@@ -313,7 +314,7 @@ async function stock(box) {
     { key: 'p', label: 'Produit', get: (m) => (m.produits ? libP(m.produits) : '') }, { key: 'delta', label: 'Δ', type: 'num' },
     { key: 'motif', label: 'Motif' }, { key: 'par', label: 'Par', get: (m) => (m.profiles ? `${m.profiles.prenom} ${m.profiles.nom}` : 'client (web)') }];
   box.replaceChildren(h('div', { class: 'bar' }, h('button', { onclick: () => download('stock.csv', toCSV(rows.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, stock: p.stock, visible: p.actif ? 'oui' : 'non' })))) }, 'Exporter CSV')),
-    dataTable('stock', cols, rows, { actif: 'oui' }), h('h3', {}, 'Mouvements de stock'), dataTable('mouvements', mcols, mv));
+    dataTable('stock', cols, rows, { actif: 'oui' }), h('h2', {}, 'Mouvements de stock'), dataTable('mouvements', mcols, mv));
 }
 
 // ---------- RETRAITS (canal + date) ----------
@@ -322,7 +323,7 @@ async function creneauxView(box) {
   const rows = must(await sb.from('creneaux').select('id,date,heure_debut,heure_fin,libelle,capacite,actif,prive,canaux(nom)').order('date', { ascending: false }).limit(100));
   const f = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f));
     const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null, prive: !!d.prive, heure_debut: d.hd || null, heure_fin: d.hf || null }); if (error) alert(error.message); else show(); } },
-    h('h3', {}, 'Nouveau retrait'), h('div', { class: 'cols' }, h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
+    h('h2', {}, 'Nouveau retrait'), h('div', { class: 'cols' }, h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
       h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Heure de début (facultatif)', h('input', { name: 'hd', type: 'time' })), h('label', {}, 'Heure de fin (facultatif)', h('input', { name: 'hf', type: 'time' })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { name: 'prive', type: 'checkbox' }), 'Vente privée (visible uniquement avec un lien, ex. CSE)'), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
   box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Heure', 'Canal', 'Nom', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
     rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, r.heure_debut ? r.heure_debut.slice(0, 5) + (r.heure_fin ? '–' + r.heure_fin.slice(0, 5) : '') : ''), h('td', {}, r.canaux.nom), h('td', {}, (r.libelle || '') + (r.prive ? ' 🔒 privée' : '')), h('td', {}, r.capacite ?? '∞'),
@@ -333,12 +334,31 @@ async function creneauxView(box) {
 // ---------- CLIENTS (profs + élèves) ----------
 async function clients(box) {
   const rows = must(await sb.from('clients').select('*').order('created_at', { ascending: false }));
-  const q = h('input', { type: 'search', placeholder: 'Rechercher…' }); const out = h('div', { class: 'scroll' });
-  const draw = () => { const s = q.value.toLowerCase(); out.replaceChildren(h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Tél', 'Âge', 'CSP', estProf() ? '' : null].filter((x) => x !== null).map((x) => h('th', {}, x))),
-    rows.filter((c) => Object.values(c).join(' ').toLowerCase().includes(s)).map((c) => h('tr', {}, h('td', {}, `${c.prenom} ${c.nom}`), h('td', {}, c.email), h('td', {}, c.tel || ''), h('td', {}, c.age ?? ''), h('td', {}, c.csp || ''),
-      estProf() && h('td', {}, h('button', { class: 'bad', onclick: async () => { if (!confirm('Effacer cette fiche (RGPD) ?\n\nSans commande : la fiche est supprimée. Avec commandes : la fiche est anonymisée (les commandes et totaux sont conservés sans donnée personnelle).')) return; const { data, error } = await sb.rpc('effacer_client', { p_id: c.id }); if (error) alert(error.message); else { alert(data === 'supprime' ? 'Fiche supprimée.' : 'Fiche anonymisée : les commandes sont conservées sans donnée personnelle.'); show(); } } }, 'Effacer')))))); };
-  q.oninput = draw; draw();
-  box.replaceChildren(h('div', { class: 'bar' }, q, h('button', { onclick: () => download('clients.csv', toCSV(rows.map(({ id, consentement, ...r }) => r))) }, 'Exporter CSV')), out);
+  const camp = Object.fromEntries(((await sb.from('vue_clients_campagnes').select('*')).data || []).map((r) => [r.client_id, r]));
+  for (const c of rows) { c.campagnes = camp[c.id]?.campagnes || ''; c.nb = camp[c.id]?.nb_commandes || 0; }
+  const annees = [...new Set(rows.flatMap((c) => c.campagnes.split(', ').filter(Boolean)))].sort();
+  const effacer = async (c) => {
+    if (!confirm(`Effacer la fiche de ${c.prenom} ${c.nom} ?\n\n${c.nb ? 'Ses commandes sont conservées sans donnée personnelle (fiche anonymisée).' : 'La fiche est supprimée.'}`)) return;
+    const { data, error } = await sb.rpc('effacer_client', { p_id: c.id });
+    if (error) { notif(error.message); return; }
+    notif(data === 'supprime' ? 'Fiche supprimée' : 'Fiche anonymisée'); show();
+  };
+  const cols = [
+    { key: 'nom', label: 'Nom', get: (c) => `${c.prenom} ${c.nom}` }, { key: 'email', label: 'E-mail' }, { key: 'tel', label: 'Tél', get: (c) => c.tel || '' },
+    { key: 'age', label: 'Âge', get: (c) => c.age ?? '' }, { key: 'csp', label: 'CSP', get: (c) => c.csp || '' },
+    { key: 'campagnes', label: 'Campagnes' }, { key: 'nb', label: 'Commandes', get: (c) => c.nb },
+    estProf() && { key: 'act', label: '', sort: false, filter: false, render: (c) => h('button', { class: 'bad', onclick: () => effacer(c) }, 'Effacer') }].filter(Boolean);
+  const sel = h('select', {}, h('option', { value: '' }, 'Toutes les campagnes'), ...annees.map((y) => h('option', { value: y }, 'Campagne ' + y + ' (sept. ' + (y - 1) + ' à août ' + y + ')')));
+  const bulk = estProf() && h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Effacer des clients en une fois'),
+    h('p', { class: 'mut' }, 'Efface les commandes de la campagne choisie ET les clients qui n’ont plus aucune commande. Un client qui a aussi commandé pendant une autre campagne est conservé, avec ses autres commandes. Les stocks et l’historique des mouvements ne changent pas.'),
+    h('div', { class: 'bar' }, sel, h('button', { class: 'bad', onclick: async () => {
+      const lib = sel.value ? 'la campagne ' + sel.value : 'TOUTES les campagnes';
+      if (prompt(`Les commandes de ${lib} seront supprimées définitivement, ainsi que les clients qui n’auront plus de commande.\n\nTapez EFFACER pour confirmer.`) !== 'EFFACER') return;
+      const { data, error } = await sb.rpc('effacer_clients_campagne', { p_campagne: sel.value ? +sel.value : null });
+      if (error) { notif(error.message); return; }
+      notif(`${data.commandes} commande(s) et ${data.clients} client(s) supprimés`); show();
+    } }, 'Effacer clients et commandes')));
+  box.replaceChildren(h('div', { class: 'bar' }, h('button', { onclick: () => download('clients.csv', toCSV(rows.map(({ id, consentement, ...r }) => r))) }, 'Exporter CSV')), bulk || '', dataTable('clients', cols, rows));
 }
 
 // ---------- SUIVI ÉLÈVES ----------
@@ -356,7 +376,7 @@ async function gerer(body) {
 }
 function dialogue(titre, contenu, actions) {
   const dlg = h('dialog'); const close = () => { dlg.close(); dlg.remove(); };
-  dlg.append(h('h3', { style: 'margin-top:0' }, titre), contenu, h('div', { class: 'bar', style: 'margin-top:12px' }, actions(close), h('button', { type: 'button', onclick: close }, 'Fermer')));
+  dlg.append(h('h2', { style: 'margin-top:0' }, titre), contenu, h('div', { class: 'bar', style: 'margin-top:12px' }, actions(close), h('button', { type: 'button', onclick: close }, 'Fermer')));
   document.body.append(dlg); dlg.showModal(); return close;
 }
 function editCompte(r, email) {
@@ -399,7 +419,7 @@ async function comptes(box, keep) {
     { key: 'role', label: 'Rôle', type: 'select', get: (r) => ROLE[r.role] || r.role },
     { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
     { key: 'act', label: '', sort: false, filter: false, render: (r) => (r.role !== 'eleve' && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
-  box.replaceChildren(h('div', { class: 'panel' }, h('h3', {}, 'Créer des comptes en lot'), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
+  box.replaceChildren(h('div', { class: 'panel' }, h('h2', {}, 'Créer des comptes en lot'), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
     emailErr && h('p', { class: 'err' }, emailErr), dataTable('comptes', cols, rows));
 }
 // ---------- FIN DE CAMPAGNE (profs) ----------
@@ -427,19 +447,19 @@ async function campagne(box) {
   const ok = (t) => { sortie.className = 'ok'; sortie.textContent = t; };
   const btn = (label, fn, cls = 'bad') => h('button', { class: cls, onclick: async (e) => { e.target.disabled = true; try { await fn(); } catch (x) { erreur(x); } e.target.disabled = false; } }, label);
   box.replaceChildren(
-    h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Fin de campagne'),
+    h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Fin de campagne'),
       h('p', {}, 'Le changement d\'année est automatique : une campagne va de septembre à août (production en automne, ventes au printemps). Les nouveaux stocks et ventes comptent tout de suite pour la campagne suivante, et le Google Sheet crée tout seul l\'onglet de la nouvelle année. Il n\'y a rien à régler.'),
       h('p', { class: 'mut' }, 'Avant toute suppression : la mise à jour du Google Sheet est lancée automatiquement, et une sauvegarde CSV peut être téléchargée.'),
       btn('Télécharger une sauvegarde (CSV)', async () => { await sauvegarde(); ok('Sauvegarde téléchargée (plusieurs fichiers : autorisez les téléchargements multiples si le navigateur le demande).'); }, 'pri')),
-    h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Élèves'),
+    h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Élèves'),
       h('p', { class: 'mut' }, 'Désactiver : plus de connexion possible, historique conservé. Supprimer : comptes effacés ; ceux qui ont un historique sont anonymisés (« Ancien élève ») et bloqués.'),
       h('div', { class: 'bar' },
         btn('Désactiver tous les élèves', async () => { if (!confirm('Désactiver TOUS les comptes élèves ?')) return; const { data, error } = await sb.rpc('archiver_eleves'); if (error) throw error; ok(data + ' compte(s) désactivé(s).'); }),
         btn('Supprimer tous les comptes élèves', async () => { if (!demander('SUPPRIMER')) return; const d = await gerer({ action: 'purge_eleves' }); ok(`${d.supprimes} compte(s) supprimé(s), ${d.archives} anonymisé(s).`); }))),
-    h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Commandes et ventes'),
+    h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Commandes et ventes'),
       h('p', { class: 'mut' }, 'Supprime toutes les commandes en ligne et toutes les ventes de caisse (le catalogue, le stock et les fiches clients restent). Refusé s\'il reste des commandes non retirées ou des virements à recevoir.'),
       btn('Supprimer toutes les commandes et ventes', async () => { if (!demander('SUPPRIMER')) return; if (!(await syncAvant())) return; const { data, error } = await sb.rpc('purger_commandes'); if (error) throw error; ok(`${data.commandes} commande(s) et ${data.ventes_caisse} vente(s) de caisse supprimées.`); })),
-    h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Tout supprimer et repartir à zéro'),
+    h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Tout supprimer et repartir à zéro'),
       h('p', { class: 'mut' }, 'Supprime les commandes, les ventes, tout le catalogue et le stock, les retraits et les comptes élèves. Sont conservés : les comptes professeurs, les canaux de vente et les fiches clients. Une sauvegarde CSV est téléchargée avant, et le Google Sheet est mis à jour.'),
       btn('Tout supprimer — nouvelle campagne', async () => {
         if (!demander('NOUVELLE CAMPAGNE')) return;
@@ -476,7 +496,7 @@ async function structureView(box) {
     if (error) { msg.className = 'err'; msg.textContent = error.message; return; }
     msg.className = 'ok'; msg.textContent = 'Enregistré. Les mentions légales, la case de consentement et les e-mails utilisent ces informations.';
   } }, 'Enregistrer');
-  box.replaceChildren(h('div', { class: 'panel' }, h('h3', { style: 'margin-top:0' }, 'Structure qui vend les plants'),
+  box.replaceChildren(h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Structure qui vend les plants'),
     h('p', { class: 'mut' }, 'Aujourd’hui l’argent entre par le lycée. Les mentions légales sont un texte type : faites-les relire par la direction ou un juriste avant l’ouverture au public. Quand une association ou une entreprise sera créée, changez le type et remplissez ses informations : tout le site s’adapte (mentions légales, consentement client, signature des e-mails).'),
     h('label', {}, 'Qui vend ?', type), grid, h('div', { class: 'bar', style: 'margin-top:12px;align-items:center' }, save, h('a', { href: 'mentions.html', target: '_blank' }, 'Voir les mentions légales')), msg));
 }

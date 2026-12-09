@@ -75,3 +75,51 @@ function notif(msg) {
   let t = document.getElementById('toast'); if (!t) { t = h('div', { id: 'toast', role: 'status' }); document.body.append(t); }
   t.textContent = msg; t.classList.add('show'); clearTimeout(notifT); notifT = setTimeout(() => t.classList.remove('show'), 2600);
 }
+
+// ---- Accessibilité : libellés manquants (champs créés dynamiquement) ----
+function a11yFix(root = document) {
+  root.querySelectorAll('input:not([type=hidden]),select,textarea').forEach((e) => {
+    if (e.closest('label') || e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || (e.id && document.querySelector(`label[for="${e.id}"]`))) return;
+    let t = e.title || e.placeholder || '';
+    const tr = e.closest('tr');
+    if (!t && tr) {
+      const th = tr.closest('table')?.querySelectorAll('thead th')[[...tr.children].indexOf(e.closest('td'))];
+      const ligne = tr.children[0]?.textContent.trim();
+      t = [th?.textContent.trim(), ligne].filter(Boolean).join(' – ');
+    }
+    if (!t && e.tagName === 'SELECT') t = e.options[0]?.textContent.trim() || '';
+    if (!t && e.type === 'checkbox') t = 'Case à cocher';
+    if (t) e.setAttribute('aria-label', t);
+  });
+  root.querySelectorAll('th').forEach((th) => { if (!th.textContent.trim() && !th.getAttribute('aria-label')) th.append(h('span', { class: 'sr' }, 'Actions')); });
+  root.querySelectorAll('.scroll:not([tabindex])').forEach((d) => d.setAttribute('tabindex', '0'));
+}
+{ let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => a11yFix(), 80); }).observe(document.documentElement, { childList: true, subtree: true }); }
+
+// ---- Déconnexion automatique après inactivité (personnel connecté uniquement) ----
+// autoLogout({ minutes, warn, onLogout, busy }) : avertit `warn` s avant, puis déconnecte.
+function autoLogout({ minutes = 30, warn = 60, onLogout, busy } = {}) {
+  let last = Date.now(), box = null, tick = null;
+  const ms = minutes * 60000;
+  const reset = () => { if (!box) last = Date.now(); };
+  ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'].forEach((ev) => addEventListener(ev, reset, { passive: true }));
+  const stay = () => { box?.remove(); box = null; last = Date.now(); };
+  const out = async () => { clearInterval(tick); try { if (onLogout) await onLogout(); } finally { await sb.auth.signOut(); location.reload(); } };
+  tick = setInterval(() => {
+    if (busy && busy()) { if (!box) last = Date.now(); return; }
+    const left = ms - (Date.now() - last);
+    if (left <= 0) return out();
+    if (left <= warn * 1000) {
+      if (!box) {
+        const n = h('b', {}, '');
+        box = h('div', { id: 'idle', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'idle-t' },
+          h('div', {}, h('h2', { id: 'idle-t', style: 'margin-top:0' }, 'Toujours là ?'),
+            h('p', {}, 'Déconnexion automatique pour inactivité dans ', n, ' s.'),
+            h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: stay }, 'Rester connecté'), h('button', { onclick: out }, 'Me déconnecter'))));
+        document.body.append(box); box.querySelector('button').focus();
+      }
+      box.querySelector('b').textContent = Math.max(0, Math.ceil(left / 1000));
+    } else if (box) stay();
+  }, 1000);
+  return { stay };
+}
