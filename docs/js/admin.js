@@ -42,7 +42,7 @@ const MOYEN = { especes: 'Espèces', cb: 'Carte bancaire', virement: 'Virement' 
 async function commandes(box) {
   const rows = must(await sb.from('commandes').select('id,statut,total,total_final,substitution,paye,moyen_paiement,created_at,prepare_par,prepare_fin,commentaire_prep,clients(prenom,nom,email,tel),creneaux(date,libelle,canaux(nom)),commande_lignes(quantite,quantite_preparee,quantite_remplacement,produits!produit_id(nom,variete),remp:produits!produit_remplacement(nom,variete)),prep:profiles!prepare_par(prenom,nom)').order('created_at', { ascending: false }).limit(300));
   const filt = h('select', {}, h('option', { value: '' }, 'Tous statuts'), Object.entries(STAT).map(([k, v]) => h('option', { value: k }, v)), h('option', { value: 'virement' }, 'Virements à recevoir'));
-  const out = h('div', { class: 'scroll' }); const info = h('p', { class: 'mut' });
+  const out = h('div', { class: 'scroll cmd' }); const info = h('p', { class: 'mut' });
   const qui = (r) => r.prep ? `${r.prep.prenom} ${r.prep.nom}`.trim() : '';
   const enCours = (r) => r.statut === 'validee' && r.prepare_par && !r.prepare_fin;
   const aPayer = (r) => Number(r.total_final ?? r.total);
@@ -50,6 +50,31 @@ async function commandes(box) {
   const contenu = (r) => r.commande_lignes.map((x) => { let t = `${x.quantite}× ${nomP(x.produits)}`;
     if (x.quantite_preparee != null && x.quantite_preparee < x.quantite) t += ` (livré : ${x.quantite_preparee})`;
     if (x.quantite_remplacement > 0 && x.remp) t += ` → +${x.quantite_remplacement}× ${nomP(x.remp)} en remplacement`; return t; }).join(', ');
+  const btns = (r) => [r.statut === 'en_attente' && h('button', { class: 'pri', onclick: () => act(r, 'validee') }, 'Valider + e-mail'),
+          r.statut === 'validee' && !enCours(r) && h('button', { class: 'pri', onclick: () => preparer(r) }, 'Préparer'),
+          enCours(r) && r.prepare_par !== me.id && h('button', { disabled: true }, 'En préparation'),
+          enCours(r) && r.prepare_par === me.id && h('button', { class: 'pri', onclick: () => show() }, 'Reprendre ma préparation'),
+          enCours(r) && estProf() && h('button', { class: 'bad', onclick: () => confirm(`Libérer la préparation de ${qui(r)} ?`) && liberer(r) }, 'Libérer'),
+          r.statut === 'preparee' && h('button', { class: 'pri', onclick: () => retirer(r) }, 'Retirée + payée'),
+          r.statut === 'retiree' && r.moyen_paiement === 'virement' && !r.paye && h('button', { class: 'pri', onclick: () => virementRecu(r) }, 'Virement reçu'),
+          ['en_attente', 'validee', 'preparee'].includes(r.statut) && h('button', { class: 'bad', onclick: () => confirm('Annuler la commande ? Le stock sera remis à jour.') && act(r, 'annulee') }, 'Annuler')];
+  const BADGE = { en_attente: 'att', validee: 'val', preparee: 'pre', retiree: 'ret', annulee: 'ann' };
+  const carte = (r) => {
+    const rt = r.creneaux, lignes = r.commande_lignes;
+    const pay = r.statut === 'retiree' ? (r.paye ? `✔ Payée · ${MOYEN[r.moyen_paiement] || ''}` : r.moyen_paiement === 'virement' ? '⏳ Virement à recevoir' : 'Paiement non renseigné') : ['validee', 'preparee'].includes(r.statut) ? `À payer sur place` : '';
+    return h('article', { class: 'cc' },
+      h('div', { class: 'cc-top' }, h('b', { class: 'cc-nom' }, `${r.clients.prenom} ${r.clients.nom}`), h('span', { class: 'badge ' + BADGE[r.statut] }, STAT[r.statut])),
+      h('div', { class: 'cc-ret' }, `📍 ${rt.canaux.nom}${rt.libelle ? ' – ' + rt.libelle : ''}`, h('br'), `🗓 ${new Date(rt.date).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`),
+      h('ul', { class: 'cc-l' }, lignes.map((x) => { let t = `${x.quantite} × ${nomP(x.produits)}`;
+        if (x.quantite_preparee != null && x.quantite_preparee < x.quantite) t += ` (livré : ${x.quantite_preparee})`;
+        if (x.quantite_remplacement > 0 && x.remp) t += ` → +${x.quantite_remplacement} × ${nomP(x.remp)}`; return h('li', {}, t); })),
+      h('div', { class: r.substitution ? 'ok cc-s' : 'mut cc-s' }, r.substitution ? '↔ Remplacement autorisé' : 'Remplacement refusé'),
+      h('div', { class: 'cc-tot' }, h('span', { class: 'big' }, eur(aPayer(r))), h('span', { class: r.paye ? 'ok' : 'mut' }, pay)),
+      enCours(r) && h('div', { class: 'cc-s' }, `⏳ En cours : ${qui(r)}`),
+      (r.statut === 'preparee' || r.statut === 'retiree') && qui(r) && h('div', { class: 'mut cc-s' }, `✔ Préparée par ${qui(r)}`, r.commentaire_prep ? ` · « ${r.commentaire_prep} »` : ''),
+      h('div', { class: 'cc-act' }, btns(r)),
+      h('div', { class: 'mut cc-c' }, `Reçue le ${new Date(r.created_at).toLocaleDateString('fr-FR')} · `, r.clients.tel ? h('a', { href: 'tel:' + r.clients.tel }, r.clients.tel) : '', r.clients.tel ? ' · ' : '', h('a', { href: 'mailto:' + r.clients.email }, r.clients.email)));
+  };
   const draw = () => {
     const l = rows.filter((r) => !filt.value || (filt.value === 'virement' ? r.statut === 'retiree' && r.moyen_paiement === 'virement' && !r.paye : r.statut === filt.value));
     out.replaceChildren(h('table', {}, h('tr', {}, ['Reçue', 'Client', 'Retrait', 'Contenu', 'Total', 'Statut / paiement', 'Préparation', 'Actions'].map((x) => h('th', {}, x))),
@@ -60,14 +85,8 @@ async function commandes(box) {
         h('td', {}, eur(r.total), r.total_final != null && Number(r.total_final) !== Number(r.total) ? h('span', {}, h('br'), h('b', {}, '→ ' + eur(r.total_final))) : ''),
         h('td', {}, STAT[r.statut], h('br'), r.statut === 'retiree' ? h('span', { class: r.paye ? 'ok' : 'err' }, r.paye ? `Payée · ${MOYEN[r.moyen_paiement] || ''}` : r.moyen_paiement === 'virement' ? '⏳ Virement à recevoir' : 'Paiement non renseigné') : ['validee', 'preparee'].includes(r.statut) ? h('span', { class: 'mut' }, `À payer : ${eur(aPayer(r))}`) : ''),
         h('td', {}, enCours(r) && h('b', {}, `⏳ En cours : ${qui(r)}`), r.statut === 'preparee' || r.statut === 'retiree' ? h('span', {}, `✔ ${qui(r)}`, r.prepare_fin ? h('span', { class: 'mut' }, ' le ' + new Date(r.prepare_fin).toLocaleString('fr-FR')) : '', r.commentaire_prep ? h('br') : '', r.commentaire_prep ? h('span', { class: 'mut' }, '« ' + r.commentaire_prep + ' »') : '') : ''),
-        h('td', {}, r.statut === 'en_attente' && h('button', { class: 'pri', onclick: () => act(r, 'validee') }, 'Valider + e-mail'),
-          r.statut === 'validee' && !enCours(r) && h('button', { class: 'pri', onclick: () => preparer(r) }, 'Préparer'),
-          enCours(r) && r.prepare_par !== me.id && h('button', { disabled: true }, 'En préparation'),
-          enCours(r) && r.prepare_par === me.id && h('button', { class: 'pri', onclick: () => show() }, 'Reprendre ma préparation'),
-          enCours(r) && estProf() && h('button', { class: 'bad', onclick: () => confirm(`Libérer la préparation de ${qui(r)} ?`) && liberer(r) }, 'Libérer'),
-          r.statut === 'preparee' && h('button', { class: 'pri', onclick: () => retirer(r) }, 'Retirée + payée'),
-          r.statut === 'retiree' && r.moyen_paiement === 'virement' && !r.paye && h('button', { class: 'pri', onclick: () => virementRecu(r) }, 'Virement reçu'),
-          ['en_attente', 'validee', 'preparee'].includes(r.statut) && h('button', { class: 'bad', onclick: () => confirm('Annuler la commande ? Le stock sera remis à jour.') && act(r, 'annulee') }, 'Annuler'))))));
+        h('td', {}, btns(r))))),
+    h('div', { class: 'cmd-c' }, l.map(carte)));
   };
   async function virementRecu(r) { if (!confirm(`Confirmer la réception du virement de ${eur(aPayer(r))} ?`)) return; const { error } = await sb.rpc('confirmer_virement', { p_commande: r.id }); if (error) { info.className = 'err'; info.textContent = error.message; } else show(); }
   function retirer(r) {
@@ -431,7 +450,7 @@ async function comptes(box, keep) {
     const users = ta.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [prenom, nom, email] = l.split(/[;,\t]/).map((x) => x.trim()); return { prenom, nom, email, role: role.value }; });
     if (!users.length) return; res.textContent = 'Création…';
     const { data, error } = await sb.functions.invoke('create-user', { body: { users } });
-    if (error) { res.replaceChildren(h('p', { class: 'err' }, error.message)); return; }
+    if (error) { res.replaceChildren(h('p', { class: 'err' }, await fnError(error))); return; }
     const l = data.results;
     const out = [h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.'),
       h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Mot de passe / erreur'].map((x) => h('th', {}, x))), l.map((r) => h('tr', {}, h('td', {}, `${r.prenom || ''} ${r.nom || ''}`), h('td', {}, r.email), h('td', { class: r.error ? 'err' : '' }, r.error || r.password)))),

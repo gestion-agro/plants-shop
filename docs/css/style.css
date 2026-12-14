@@ -146,3 +146,20 @@ footer{border-top:1px solid var(--bd);margin-top:20px}
   table.rt td[data-l=""]::before{display:none}
   table.rt td>button{margin:2px 0 2px 6px}
 }
+
+/* commandes : fiches téléphone (le tableau reste tel quel sur ordinateur) */
+.cmd-c{display:none}
+@media(max-width:700px){
+  #app .cmd>table{display:none}.cmd-c{display:block}
+  .cc{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}
+  .cc-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.cc-nom{font-size:1.1rem}
+  .badge{font-size:.82rem;font-weight:700;padding:4px 10px;border-radius:99px;white-space:nowrap;background:#e8e3d0;color:#4a4220}
+  .badge.att{background:#fde6b0;color:#5c4400}.badge.val{background:#cfe5f7;color:#0f3b5e}.badge.pre{background:#cdeccf;color:#0f4a1a}.badge.ret{background:#e3e3e3;color:#333}.badge.ann{background:#f7d0c9;color:#6b1a0e}
+  .cc-ret{font-size:.95rem}
+  .cc-l{margin:0;padding-left:20px;font-size:1.02rem}.cc-l li{margin:2px 0}
+  .cc-s{font-size:.9rem}
+  .cc-tot{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-top:1px dashed var(--bd);padding-top:8px}.cc-tot .big{font-size:1.5rem}
+  .cc-act{display:flex;flex-direction:column;gap:8px}.cc-act button{width:100%;min-height:48px;font-size:1.02rem}
+  .cc-c{font-size:.82rem;word-break:break-word}
+}
+@media(prefers-color-scheme:dark){.badge{background:#3a3a2a;color:#eee}.badge.att{background:#6b5410;color:#fff2c4}.badge.val{background:#1d4a6e;color:#d8ecfb}.badge.pre{background:#1f5a2a;color:#d4f3d6}.badge.ret{background:#444;color:#eee}.badge.ann{background:#7a2a1c;color:#ffe0da}}
