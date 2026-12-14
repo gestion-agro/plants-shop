@@ -481,7 +481,8 @@ async function comptes(box, keep) {
 }
 // ---------- FIN DE CAMPAGNE (profs) ----------
 async function sauvegarde() {
-  const dl = (nom, rows) => { if (rows.length) download(`${nom}_${new Date().toISOString().slice(0, 10)}.csv`, toCSV(rows)); };
+  const jour = new Date().toISOString().slice(0, 10), fichiers = [];
+  const dl = (nom, rows) => { if (rows.length) fichiers.push({ name: `${nom}.csv`, text: toCSV(rows) }); };
   const cmd = must(await sb.from('commandes').select('created_at,statut,total,total_final,substitution,paye,moyen_paiement,paye_at,commentaire_prep,clients(prenom,nom,email),creneaux(date,canaux(nom))').limit(20000));
   dl('commandes', cmd.map((r) => ({ date: r.created_at, client: `${r.clients.prenom} ${r.clients.nom}`, email: r.clients.email, canal: r.creneaux.canaux.nom, retrait: r.creneaux.date, statut: r.statut, total: r.total, total_final: r.total_final ?? '', paye: r.paye ? 'oui' : 'non', moyen: MOYEN[r.moyen_paiement] || '', commentaire: r.commentaire_prep || '' })));
   const vc = must(await sb.from('ventes_caisse').select('created_at,paiement,remise,total,annulee,canaux(nom),profiles(prenom,nom)').limit(50000));
@@ -492,6 +493,8 @@ async function sauvegarde() {
   dl('produits', pr.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, prix: p.prix, stock: p.stock, visible: p.actif ? 'oui' : 'non' })));
   dl('clients', must(await sb.from('clients').select('prenom,nom,email,tel,age,csp,created_at')));
   dl('suivi_eleves', must(await sb.from('vue_suivi_eleves').select('*')));
+  fichiers.push({ name: 'LISEZMOI.txt', text: `Sauvegarde Plants du lycée du ${jour}\r\n\r\nChaque fichier .csv s'ouvre avec Excel ou LibreOffice (séparateur point-virgule, encodage UTF-8).\r\nFichiers : ${fichiers.map((f) => f.name).join(', ')}.\r\nContient des données personnelles (clients) : à conserver en lieu sûr et à ne pas diffuser.\r\n` });
+  downloadBlob(`sauvegarde_plants_${jour}.zip`, zipBlob(fichiers));
 }
 async function syncAvant() {
   const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
@@ -507,7 +510,7 @@ async function campagne(box) {
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Fin de campagne'),
       h('p', {}, 'Le changement d\'année est automatique : une campagne va de septembre à août (production en automne, ventes au printemps). Les nouveaux stocks et ventes comptent tout de suite pour la campagne suivante, et le Google Sheet crée tout seul l\'onglet de la nouvelle année. Il n\'y a rien à régler.'),
       h('p', { class: 'mut' }, 'Avant toute suppression : la mise à jour du Google Sheet est lancée automatiquement, et une sauvegarde CSV peut être téléchargée.'),
-      btn('Télécharger une sauvegarde (CSV)', async () => { await sauvegarde(); ok('Sauvegarde téléchargée (plusieurs fichiers : autorisez les téléchargements multiples si le navigateur le demande).'); }, 'pri')),
+      btn('Télécharger la sauvegarde (ZIP)', async () => { await sauvegarde(); ok('Sauvegarde téléchargée : un seul fichier ZIP contenant tous les CSV.'); }, 'pri')),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Élèves'),
       h('p', { class: 'mut' }, 'Désactiver : plus de connexion possible, historique conservé. Supprimer : comptes effacés ; ceux qui ont un historique sont anonymisés (« Ancien élève ») et bloqués.'),
       h('div', { class: 'bar' },
