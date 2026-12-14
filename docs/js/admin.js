@@ -503,7 +503,7 @@ async function syncAvant() {
 }
 async function campagne(box) {
   const demander = (mot) => prompt(`Action irréversible. Tapez ${mot} pour confirmer`) === mot;
-  const sortie = h('p', { class: 'ok' }), erreur = (x) => { sortie.className = 'err'; sortie.textContent = x.message; };
+  const sortie = h('p', { class: 'ok' }), erreur = (x) => { sortie.className = 'err'; sortie.textContent = x.message; notif(x.message); sortie.scrollIntoView({ block: 'center' }); };
   const ok = (t) => { sortie.className = 'ok'; sortie.textContent = t; };
   const btn = (label, fn, cls = 'bad') => h('button', { class: cls, onclick: async (e) => { e.target.disabled = true; try { await fn(); } catch (x) { erreur(x); } e.target.disabled = false; } }, label);
   box.replaceChildren(
