@@ -94,7 +94,18 @@ function a11yFix(root = document) {
   root.querySelectorAll('th').forEach((th) => { if (!th.textContent.trim() && !th.getAttribute('aria-label')) th.append(h('span', { class: 'sr' }, 'Actions')); });
   root.querySelectorAll('.scroll:not([tabindex])').forEach((d) => d.setAttribute('tabindex', '0'));
 }
-{ let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => a11yFix(), 80); }).observe(document.documentElement, { childList: true, subtree: true }); }
+function tablesMobiles(root = document) {
+  root.querySelectorAll('#app table').forEach((t) => {
+    const hr = t.querySelector('thead tr') || t.querySelector('tr:has(th)'); if (!hr) return;
+    const ths = [...hr.children]; if (ths.length < 2) return;
+    const lab = ths.map((th) => (th.querySelector('.lab')?.childNodes[0]?.textContent ?? th.textContent).trim());
+    t.classList.add('rt');
+    if (t.classList.contains('dt') && !t.previousElementSibling?.classList.contains('ftoggle')) t.before(h('button', { type: 'button', class: 'ftoggle', 'aria-expanded': 'false', onclick: (e) => { const o = t.classList.toggle('show-f'); e.currentTarget.setAttribute('aria-expanded', o); } }, '🔍 Filtres et tri'));
+    t.querySelectorAll('tr').forEach((tr) => { if (tr === hr) return; [...tr.children].forEach((td, i) => { if (td.tagName === 'TD' && td.dataset.l === undefined) td.dataset.l = lab[i] ?? ''; }); });
+  });
+  document.querySelector('.tabs button.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+{ let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { a11yFix(); tablesMobiles(); }, 80); }).observe(document.documentElement, { childList: true, subtree: true }); }
 
 // ---- Déconnexion automatique après inactivité (personnel connecté uniquement) ----
 // autoLogout({ minutes, warn, onLogout, busy }) : avertit `warn` s avant, puis déconnecte.
@@ -122,4 +133,10 @@ function autoLogout({ minutes = 30, warn = 60, onLogout, busy } = {}) {
     } else if (box) stay();
   }, 1000);
   return { stay };
+}
+
+// Message d'erreur lisible pour un appel de fonction Edge (au lieu de « non-2xx status code »)
+async function fnError(error) {
+  try { const r = error.context; if (r && typeof r.json === 'function') { const j = await r.clone().json(); if (j && (j.error || j.message)) return `${j.error || j.message} (code ${r.status})`; return `Erreur ${r.status}`; } } catch {}
+  return error.message || String(error);
 }

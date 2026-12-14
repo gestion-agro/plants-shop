@@ -79,6 +79,8 @@ function render() {
     grid.replaceChildren(...l.map(tile));
   };
   const tk = h('div', { class: 'panel', id: 'ticket' });
+  const tkBtn = h('button', { class: 'pri tk-toggle', 'aria-expanded': 'false', onclick: () => { const o = tk.classList.toggle('open'); tkBtn.setAttribute('aria-expanded', o); majBtn(); } });
+  const majBtn = () => { const n = Object.values(ticket).reduce((a, q) => a + q, 0); const o = tk.classList.contains('open'); tkBtn.replaceChildren(h('span', {}, n ? `🧾 Ticket · ${n} article${n > 1 ? 's' : ''}` : '🧾 Ticket vide'), h('span', {}, `${eur(Math.max(0, sous() - (+remise.value || 0)))}  ${o ? '▾ Réduire' : '▴ Voir'}`)); };
   const canalSel = h('select', { onchange: (e) => { try { localStorage.setItem(CK, e.target.value); } catch {} } }, h('option', { value: '' }, 'Canal : (aucun)'),
     canaux.map((c) => h('option', { value: c.id }, c.nom)));
   try { canalSel.value = localStorage.getItem(CK) || ''; } catch {}
@@ -96,7 +98,7 @@ function render() {
     const t = Math.max(0, sous() - (+remise.value || 0)); totalEl.textContent = eur(t);
     recu.style.display = paiement === 'especes' ? '' : 'none';
     rendu.textContent = paiement === 'especes' && recu.value !== '' ? (+recu.value >= t ? 'Rendu : ' + eur(+recu.value - t) : 'Manque : ' + eur(t - +recu.value)) : '';
-    go.disabled = !ids.length || t <= 0;
+    go.disabled = !ids.length || t <= 0; majBtn();
     if (ids.length && t <= 0) lines.append(h('p', { class: 'err' }, 'Le total est de 0,00 € : réduisez la remise pour pouvoir encaisser.'));
   }
   async function encaisser() {
@@ -115,9 +117,9 @@ function render() {
     for (const l of vente.lignes) { const p = produits.find((x) => x.id === l.produit_id); if (p) p.stock = Math.max(0, p.stock - l.quantite); }
     flash(`✔ ${eur(vente.total)} encaissé (${PAY[vente.paiement]})` + (ok === 'file' ? ' — enregistré hors ligne' : ''));
     try { const f = JSON.parse(localStorage.getItem(FK) || '{}'); for (const l of vente.lignes) f[l.produit_id] = (f[l.produit_id] || 0) + l.quantite; localStorage.setItem(FK, JSON.stringify(f)); } catch {}
-    ticket = {}; remise.value = 0; recu.value = ''; drawNav(); drawGrid(); drawTicket(); majSync(); resume();
+    ticket = {}; remise.value = 0; recu.value = ''; tk.classList.remove('open'); drawNav(); drawGrid(); drawTicket(); majSync(); resume();
   }
-  tk.append(h('h2', { style: 'margin-top:0' }, 'Ticket'), canalSel, lines, h('div', { class: 'bar', style: 'align-items:center' }, h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, 'Remise €', remise)), totalEl, pay, h('div', { class: 'bar', style: 'align-items:center' }, recu, rendu), msg, go,
+  tk.append(tkBtn, h('h2', { style: 'margin-top:0' }, 'Ticket'), canalSel, lines, h('div', { class: 'bar', style: 'align-items:center' }, h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, 'Remise €', remise)), totalEl, pay, h('div', { class: 'bar', style: 'align-items:center' }, recu, rendu), msg, go,
     h('div', { class: 'bar', style: 'margin-top:8px' }, h('button', { onclick: () => { ticket = {}; drawTicket(); } }, 'Vider le ticket')));
   const resumeBox = h('div', { class: 'panel' });
   window.drawTicket = drawTicket;

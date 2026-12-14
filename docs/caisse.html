@@ -2,7 +2,12 @@
 <meta name="robots" content="noindex"><title>Caisse</title><link rel="stylesheet" href="css/style.css">
 <style>
 #cols{display:grid;grid-template-columns:1fr 360px;gap:14px;align-items:start}
-@media(max-width:820px){#cols{grid-template-columns:1fr}#ticket{position:sticky;bottom:0;max-height:55vh;overflow:auto}}
+.tk-toggle{display:none}
+@media(max-width:820px){#cols{grid-template-columns:1fr}
+#ticket{position:fixed;left:0;right:0;bottom:0;z-index:20;margin:0;border-radius:18px 18px 0 0;max-height:82vh;overflow:auto;box-shadow:0 -6px 24px #0006;padding:10px 14px}
+.tk-toggle{display:flex;width:100%;justify-content:space-between;align-items:center;font-size:1.05rem;font-weight:700;padding:12px 14px}
+#ticket:not(.open)>:not(.tk-toggle){display:none}#ticket.open>.tk-toggle{margin-bottom:8px}
+#app{padding-bottom:90px}}
 .big{font-size:2rem;font-weight:800;font-family:Georgia,serif;color:var(--ac)}.pay button{flex:1;padding:12px}.pay button.on{background:var(--ac);color:var(--on-ac,#fff);border-color:var(--ac)}
 #sync{font-size:.85rem}.warn{background:#fff3cd;color:#5c4400;padding:2px 8px;border-radius:99px}
 </style></head><body>
