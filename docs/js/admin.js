@@ -348,10 +348,20 @@ async function creneauxView(box) {
     const { error } = await sb.from('creneaux').insert({ canal_id: d.canal, date: d.date, libelle: d.libelle?.trim() || null, capacite: d.capacite ? +d.capacite : null, prive: !!d.prive, heure_debut: d.hd || null, heure_fin: d.hf || null }); if (error) alert(error.message); else show(); } },
     h('h2', {}, 'Nouveau retrait'), h('div', { class: 'cols' }, h('label', {}, 'Canal', h('select', { name: 'canal' }, canaux.map((c) => h('option', { value: c.id }, c.nom)))),
       h('label', {}, 'Date', h('input', { name: 'date', type: 'date', required: true })), h('label', {}, 'Heure de début (facultatif)', h('input', { name: 'hd', type: 'time' })), h('label', {}, 'Heure de fin (facultatif)', h('input', { name: 'hf', type: 'time' })), h('label', {}, 'Nom (facultatif, ex. CSE Dupont)', h('input', { name: 'libelle', maxlength: 60 })), h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { name: 'prive', type: 'checkbox' }), 'Vente privée (visible uniquement avec un lien, ex. CSE)'), h('label', {}, 'Nb max de commandes (vide = illimité)', h('input', { name: 'capacite', type: 'number', min: 1 }))), h('button', { class: 'pri' }, 'Ajouter'));
-  box.replaceChildren(f, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Date', 'Heure', 'Canal', 'Nom', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
-    rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, r.heure_debut ? r.heure_debut.slice(0, 5) + (r.heure_fin ? '–' + r.heure_fin.slice(0, 5) : '') : ''), h('td', {}, r.canaux.nom), h('td', {}, (r.libelle || '') + (r.prive ? ' 🔒 privée' : '')), h('td', {}, r.capacite ?? '∞'),
-      h('td', {}, h('input', { type: 'checkbox', checked: r.actif, onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } })),
-      h('td', {}, r.prive && h('button', { onclick: () => lienPrive(r.id) }, 'Copier le lien'), estProf() && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ce retrait ?')) return; const { error } = await sb.rpc('supprimer_retrait', { p_id: r.id }); if (error) alert(error.message); else show(); } }, 'Suppr.')))))));
+  const hres = (r) => r.heure_debut ? r.heure_debut.slice(0, 5) + (r.heure_fin ? '–' + r.heure_fin.slice(0, 5) : '') : '';
+  const chk = (r) => h('input', { type: 'checkbox', checked: r.actif, 'aria-label': 'Visible sur la boutique', onchange: async (e) => { await sb.from('creneaux').update({ actif: e.target.checked }).eq('id', r.id); } });
+  const btns = (r) => [r.prive && h('button', { onclick: () => lienPrive(r.id) }, 'Copier le lien'), estProf() && h('button', { class: 'bad', onclick: async () => { if (!confirm('Supprimer ce retrait ?')) return; const { error } = await sb.rpc('supprimer_retrait', { p_id: r.id }); if (error) alert(error.message); else show(); } }, 'Suppr.')];
+  const carte = (r) => h('article', { class: 'cc rc' },
+    h('div', { class: 'cc-top' }, h('b', { class: 'cc-nom' }, (jr => jr.charAt(0).toUpperCase() + jr.slice(1))(new Date(r.date + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }))), r.prive && h('span', { class: 'badge val' }, '🔒 Privée')),
+    h('div', { class: 'cc-ret' }, `📍 ${r.canaux.nom}`, r.libelle ? ` – ${r.libelle}` : '', hres(r) ? h('br') : '', hres(r) ? `🕒 ${hres(r)}` : ''),
+    h('div', { class: 'mut' }, `Places : ${r.capacite ?? 'illimitées'}`),
+    h('label', { class: 'rc-vis' }, chk(r), h('span', {}, 'Visible sur la boutique')),
+    h('div', { class: 'cc-act' }, btns(r)));
+  const phone = matchMedia('(max-width:700px)').matches;
+  box.replaceChildren(phone ? h('details', { class: 'fold' }, h('summary', {}, '＋ Nouveau retrait'), f) : f,
+    h('div', { class: 'scroll rtx' }, h('table', {}, h('tr', {}, ['Date', 'Heure', 'Canal', 'Nom', 'Max', 'Visible', ''].map((x) => h('th', {}, x))),
+      rows.map((r) => h('tr', {}, h('td', {}, r.date), h('td', {}, hres(r)), h('td', {}, r.canaux.nom), h('td', {}, (r.libelle || '') + (r.prive ? ' 🔒 privée' : '')), h('td', {}, r.capacite ?? '∞'), h('td', {}, chk(r)), h('td', {}, btns(r)))))),
+    h('div', { class: 'cmd-c' }, rows.map(carte)));
 }
 
 

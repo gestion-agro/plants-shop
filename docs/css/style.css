@@ -188,3 +188,15 @@ footer{border-top:1px solid var(--bd);margin-top:20px}
   .prep-act{flex-direction:column;align-items:stretch!important}.prep-act button{width:100%;min-height:54px;font-size:1.05rem}
   textarea{width:100%;font-size:1rem}
 }
+
+/* retraits : téléphone */
+@media(max-width:700px){
+  #app .rtx>table{display:none}
+  .fold{margin-bottom:14px}.fold>summary{list-style:none;cursor:pointer;background:var(--ac);color:var(--on-ac,#fff);font-weight:700;font-size:1.05rem;padding:14px 16px;border-radius:14px;text-align:center}
+  .fold[open]>summary{margin-bottom:10px}
+  .fold .panel{padding:14px}.fold .panel h2{display:none}
+  .fold .cols{display:flex;flex-direction:column;gap:12px}.fold label{display:flex;flex-direction:column;gap:4px;font-weight:600}
+  .fold input:not([type=checkbox]),.fold select{width:100%;min-height:48px;font-size:1rem}
+  .fold button[type=submit],.fold form>button,.fold .panel button{width:100%;min-height:52px;font-size:1.05rem}
+  .rc-vis{display:flex;flex-direction:row;align-items:center;gap:12px;font-size:1.02rem;padding:6px 0}.rc-vis input{width:26px;height:26px;min-height:0}
+}
