@@ -151,17 +151,18 @@ async function prepScreen(box, pend) {
     if (error) { msg.textContent = error.message; fin.disabled = false; return; } show();
   };
   const lib = h('button', { class: 'bad', onclick: async () => { if (!confirm('Libérer cette préparation sans la finaliser ?')) return; const { error } = await sb.rpc('liberer_preparation', { p_commande: c.id }); if (error) alert(error.message); else show(); } }, 'Libérer sans finaliser');
-  L.forEach((l, i) => { trs[i] = h('tr', {}, h('td', {}, h('b', {}, l.nom)), h('td', { class: 'num' }, h('b', { style: 'font-size:1.2rem' }, l.quantite)), h('td', { class: 'num' }, eur(l.prix)), h('td', { class: 'num' }, eur(l.quantite * l.prix)), h('td', {}, cnt[i]), marks[i], h('td', {}, remBox[i])); });
+  L.forEach((l, i) => { trs[i] = h('tr', {}, h('td', { 'data-l': '' }, h('b', {}, l.nom)), h('td', { class: 'num', 'data-l': 'Commandé' }, h('b', { style: 'font-size:1.2rem' }, l.quantite)), h('td', { class: 'num', 'data-l': 'Prix' }, eur(l.prix)), h('td', { class: 'num', 'data-l': 'Total' }, eur(l.quantite * l.prix)), h('td', { 'data-l': 'Compté' }, cnt[i]), marks[i], h('td', { 'data-l': '' }, remBox[i])); });
+  marks.forEach((m) => m.setAttribute('data-l', ''));
   box.replaceChildren(
     h('div', { class: 'prepbanner' }, '⏳ Préparation en cours — vous ne pouvez rien faire d\'autre tant qu\'elle n\'est pas finalisée.'),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, `Commande de ${c.clients.prenom} ${c.clients.nom}`),
       h('p', { class: 'mut' }, `Retrait : ${c.creneaux.canaux.nom}${c.creneaux.libelle ? ' – ' + c.creneaux.libelle : ''}, ${c.creneaux.date}${c.clients.tel ? ' · ' + c.clients.tel : ''}`),
       h('p', { class: c.substitution ? 'ok' : 'err', style: 'font-weight:700' }, c.substitution ? '↔ Le client AUTORISE le remplacement d\'un plant manquant par un autre plant, uniquement au MÊME PRIX.' : '✖ Le client N\'AUTORISE PAS le remplacement : en cas de manque, indiquez seulement la quantité réellement présente.'),
-      h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Produit', 'Commandé', 'Prix unitaire', 'Total ligne', 'Nombre de plants comptés', '', 'Remplacement'].map((x) => h('th', {}, x))), trs,
-        h('tr', {}, h('td', { colspan: 3 }, h('b', {}, 'Total de la commande : ' + eur(L.reduce((a, l) => a + l.quantite * l.prix, 0)))), h('td', { colspan: 4 }, 'Total final à encaisser : ', totalEl)))),
+      h('div', { class: 'scroll' }, h('table', { class: 'prep-t' }, h('tr', {}, ['Produit', 'Commandé', 'Prix unitaire', 'Total ligne', 'Nombre de plants comptés', '', 'Remplacement'].map((x) => h('th', {}, x))), trs,
+        h('tr', { class: 'prep-sum' }, h('td', { colspan: 3, 'data-l': '' }, h('b', {}, 'Total de la commande : ' + eur(L.reduce((a, l) => a + l.quantite * l.prix, 0)))), h('td', { colspan: 4, 'data-l': '' }, 'Total final à encaisser : ', totalEl)))),
       h('p', { class: 'mut' }, 'Comptez les plants un par un et saisissez le nombre exact pour chaque ligne. S\'il en manque, saisissez ce qui est réellement présent : la commande sera ajustée (le client ne paie que ce qui est livré, remplacements compris).'),
       h('label', {}, 'Commentaire', com), msg,
-      h('div', { class: 'bar', style: 'margin-top:10px;align-items:center' }, fin, estProf() && lib)));
+      h('div', { class: 'bar prep-act', style: 'margin-top:10px;align-items:center' }, fin, estProf() && lib)));
   check();
 }
 
