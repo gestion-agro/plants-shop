@@ -163,3 +163,6 @@ footer{border-top:1px solid var(--bd);margin-top:20px}
   .cc-c{font-size:.82rem;word-break:break-word}
 }
 @media(prefers-color-scheme:dark){.badge{background:#3a3a2a;color:#eee}.badge.att{background:#6b5410;color:#fff2c4}.badge.val{background:#1d4a6e;color:#d8ecfb}.badge.pre{background:#1f5a2a;color:#d4f3d6}.badge.ret{background:#444;color:#eee}.badge.ann{background:#7a2a1c;color:#ffe0da}}
+
+.phone-note{display:none}
+@media(max-width:700px){.tabs button.pc{display:none}.phone-note{display:block;font-size:.85rem;margin:0 0 12px}}
