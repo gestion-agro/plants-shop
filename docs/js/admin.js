@@ -296,7 +296,7 @@ async function produitsView(box) {
     let list; try { list = /\.xlsx$/i.test(file.name) ? await readXlsxRows(await file.arrayBuffer()) : parseCSV(await file.text()); } catch (x) { return alert('Fichier illisible : ' + x.message); }
     let n = 0;
     for (const r of list) { const esp = r.espece || r.nom; if (!esp) continue;
-      const cat = CATEGORIES.includes((r.categorie || '').toLowerCase()) ? r.categorie.toLowerCase() : null;
+      const cat = CATEGORIES.find((c) => c.toLowerCase() === String(r.categorie || '').trim().toLowerCase()) || null;
       if (!cat) { alert(`Ligne "${esp}" ignorée : catégorie invalide (${r.categorie || 'vide'}).`); continue; }
       const prix = parseFloat(String(r.prix || '0').replace(',', '.'));
       const ins = await sb.from('produits').insert({ nom: esp, categorie: cat, variete: r.variete || null, description: r.description || null, image_url: /^https?:\/\//i.test(r.photo || '') ? r.photo : null, prix: isNaN(prix) ? 0 : prix }).select().single();
@@ -318,13 +318,13 @@ async function produitsView(box) {
     { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), estProf() && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
   // gestion des catégories
   const compte = (nom) => rows.filter((p) => p.categorie === nom).length, cmsg = h('p', { class: 'err' });
-  const cform = h('form', { class: 'bar', onsubmit: async (e) => { e.preventDefault(); const nom = cform.cnom.value.trim().toLowerCase(); if (nom.length < 2) return;
+  const cform = h('form', { class: 'bar', onsubmit: async (e) => { e.preventDefault(); const nom = cform.cnom.value.trim(); if (nom.length < 2) return;
     const { error } = await sb.from('categories').insert({ nom, icone: cform.cico.value.trim() || '🌱' });
     if (error) { cmsg.textContent = error.code === '23505' ? 'Cette catégorie existe déjà.' : error.message; return; } notif('Catégorie ajoutée'); show(); } },
-    h('label', {}, 'Nouvelle catégorie', h('input', { name: 'cnom', required: true, maxlength: 40, placeholder: 'ex. arbustes' })),
+    h('label', {}, 'Nouvelle catégorie', h('input', { name: 'cnom', required: true, maxlength: 40, placeholder: 'ex. Arbustes' })),
     h('label', {}, 'Icône (emoji)', h('input', { name: 'cico', maxlength: 4, size: 4, placeholder: '🌳' })), h('button', { class: 'pri' }, 'Ajouter la catégorie'));
   const cligne = (c) => h('tr', {}, h('td', {}, (c.icone || '🌱') + ' ' + c.nom), h('td', {}, compte(c.nom) + ' produit(s)'), h('td', {},
-    h('button', { onclick: async () => { const n = prompt('Nouveau nom de la catégorie (ses ' + compte(c.nom) + ' produit(s) suivent) :', c.nom); if (!n || n.trim().toLowerCase() === c.nom) return;
+    h('button', { onclick: async () => { const n = prompt('Nouveau nom de la catégorie (ses ' + compte(c.nom) + ' produit(s) suivent) :', c.nom); if (!n || n.trim() === c.nom) return;
       const { error } = await sb.rpc('renommer_categorie', { p_ancien: c.nom, p_nouveau: n }); if (error) { notif(error.message); return; } notif('Catégorie renommée'); show(); } }, 'Renommer'),
     h('button', { onclick: async () => { const i = prompt('Icône (un emoji) :', c.icone || '🌱'); if (!i || !i.trim()) return;
       const { error } = await sb.from('categories').update({ icone: i.trim() }).eq('nom', c.nom); if (error) { notif(error.message); return; } notif('Icône modifiée'); show(); } }, 'Icône'),

@@ -13,7 +13,10 @@ async function buildTemplate(password, rows = []) {
   const N = 500;
   for (let r = 2; r <= N + 1; r++) for (let c = 1; c <= COLS.length; c++) ws.getCell(r, c).protection = { locked: false };
   const dv = (range, rule) => { for (let r = 2; r <= N + 1; r++) ws.getCell(range + r).dataValidation = rule; };
-  dv('B', { type: 'list', allowBlank: true, formulae: ['"' + CATEGORIES.join(',') + '"'], showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Catégorie', error: 'Choisissez une catégorie dans la liste.' });
+  // liste des catégories dans un onglet masqué « Listes » (pas de limite de longueur, virgules et accents acceptés)
+  const li = wb.addWorksheet('Listes', { state: 'hidden' });
+  (CATEGORIES.length ? CATEGORIES : ['maraîcher']).forEach((c, i) => { li.getCell(i + 1, 1).value = c; });
+  dv('B', { type: 'list', allowBlank: true, formulae: ['Listes!$A$1:$A$' + Math.max(CATEGORIES.length, 1)], showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Catégorie', error: 'Choisissez une catégorie dans la liste.' });
   dv('D', { type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, errorTitle: 'Prix', error: 'Nombre positif (ex. 2,50).' });
   dv('E', { type: 'whole', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, errorTitle: 'Stock', error: 'Nombre entier positif.' });
   rows.forEach((r, i) => COLS.forEach(([k], c) => { if (r[k] !== undefined && r[k] !== '') ws.getCell(i + 2, c + 1).value = r[k]; }));
