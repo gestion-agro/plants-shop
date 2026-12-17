@@ -106,7 +106,7 @@ async function commandes(box) {
   async function act(r, s) {
     info.className = 'mut'; info.textContent = '…'; const e1 = (await sb.rpc('changer_statut', { p_commande: r.id, p_statut: s })).error;
     if (e1) { info.textContent = e1.message; info.className = 'err'; return; }
-    if (s === 'validee') { const { error } = await sb.functions.invoke('send-confirmation', { body: { commande_id: r.id } }); if (error) { alert('Commande validée, mais e-mail non envoyé : ' + error.message); } }
+    if (s === 'validee') { const { error } = await sb.functions.invoke('send-confirmation', { body: { commande_id: r.id } }); if (error) { alert('Commande validée, mais e-mail non envoyé : ' + await fnError(error)); } }
     show();
   }
   filt.onchange = draw; draw();
