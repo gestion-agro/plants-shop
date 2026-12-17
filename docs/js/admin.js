@@ -11,6 +11,7 @@ async function start() {
   if (!p || !p.actif) { app.replaceChildren(h('p', { class: 'err' }, 'Compte non autorisé ou désactivé. Contactez un professeur.')); document.getElementById('out').hidden = false; return; }
   me = p; document.getElementById('who').textContent = `${p.prenom} ${p.nom} (${ROLE[p.role] || p.role})`; document.getElementById('out').hidden = false; addAccountButton();
   if (!window._al) window._al = autoLogout({ minutes: 30 });
+  try { if (!sessionStorage.getItem('_jl')) { sessionStorage.setItem('_jl', '1'); noter('Connexion', 'Espace lycée'); } } catch {}
   show();
 }
 document.getElementById('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
@@ -31,12 +32,12 @@ async function show() {
   const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', me.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
   if (pend && pend.length) { app.replaceChildren(body); return prepScreen(body, pend[0]).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message))); }
   const tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['canaux', 'Canaux'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
-  if (estProf()) tabs.push(['comptes', 'Comptes'], ['structure', 'Structure'], ['campagne', 'Fin de campagne']);
+  if (estProf()) tabs.push(['comptes', 'Comptes'], ['structure', 'Structure'], ['campagne', 'Fin de campagne'], ['journal', 'Journal']);
   const TEL = ['commandes', 'stock', 'creneaux'];   // onglets gardés sur téléphone ; les autres : ordinateur uniquement
   if (matchMedia('(max-width:700px)').matches && !TEL.includes(tab)) tab = 'commandes';
   app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: (tab === k ? 'on' : '') + (TEL.includes(k) ? '' : ' pc'), onclick: () => { tab = k; show(); } }, l))),
     h('p', { class: 'mut phone-note' }, 'Produits, clients, comptes, canaux, caisse, structure et fin de campagne sont disponibles sur ordinateur.'), body);
-  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
+  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne, journal: journalView })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
 }
 const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
 
@@ -302,7 +303,7 @@ async function produitsView(box) {
       const ins = await sb.from('produits').insert({ nom: esp, categorie: cat, variete: r.variete || null, description: r.description || null, image_url: /^https?:\/\//i.test(r.photo || '') ? r.photo : null, prix: isNaN(prix) ? 0 : prix }).select().single();
       if (ins.error) { alert(`Ligne "${esp}" : ${ins.error.message}`); continue; }
       const st = parseInt(r.stock || '0'); if (st > 0) await sb.rpc('ajuster_stock', { p_produit: ins.data.id, p_delta: st, p_motif: 'import fichier' }); n++; }
-    alert(n + ' produit(s) importé(s)'); show(); } });
+    noter('Import de produits', file.name, n + ' produit(s) importé(s)'); alert(n + ' produit(s) importé(s)'); show(); } });
   const modele = async () => { const buf = await buildTemplate(C.CODE_MODELE || 'plants'); download('modele_produits.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
   const photoBtn = (p) => { const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => { const file = e.target.files[0]; if (!file) return;
     try { const url = await uploadPhoto(file); const { error } = await sb.from('produits').update({ image_url: url }).eq('id', p.id); if (error) throw error; show(); } catch (x) { alert('Photo : ' + x.message); } } });
@@ -416,7 +417,7 @@ async function clients(box) {
     if (!confirm(`Effacer la fiche de ${c.prenom} ${c.nom} ?\n\n${c.nb ? 'Ses commandes sont conservées sans donnée personnelle (fiche anonymisée).' : 'La fiche est supprimée.'}`)) return;
     const { data, error } = await sb.rpc('effacer_client', { p_id: c.id });
     if (error) { notif(error.message); return; }
-    notif(data === 'supprime' ? 'Fiche supprimée' : 'Fiche anonymisée'); show();
+    noter(data === 'supprime' ? 'Fiche client supprimée' : 'Fiche client anonymisée', `${c.prenom} ${c.nom}`); notif(data === 'supprime' ? 'Fiche supprimée' : 'Fiche anonymisée'); show();
   };
   const cols = [
     { key: 'nom', label: 'Nom', get: (c) => `${c.prenom} ${c.nom}` }, { key: 'email', label: 'E-mail' }, { key: 'tel', label: 'Tél', get: (c) => c.tel || '' },
@@ -431,7 +432,7 @@ async function clients(box) {
       if (prompt(`Les commandes de ${lib} seront supprimées définitivement, ainsi que les clients qui n’auront plus de commande.\n\nTapez EFFACER pour confirmer.`) !== 'EFFACER') return;
       const { data, error } = await sb.rpc('effacer_clients_campagne', { p_campagne: sel.value ? +sel.value : null });
       if (error) { notif(error.message); return; }
-      notif(`${data.commandes} commande(s) et ${data.clients} client(s) supprimés`); show();
+      noter('Commandes et clients supprimés', lib, `${data.commandes} commande(s), ${data.clients} client(s)`); notif(`${data.commandes} commande(s) et ${data.clients} client(s) supprimés`); show();
     } }, 'Effacer clients et commandes')));
   box.replaceChildren(h('div', { class: 'bar' }, h('button', { onclick: () => download('clients.csv', toCSV(rows.map(({ id, consentement, ...r }) => r))) }, 'Exporter CSV')), bulk || '', dataTable('clients', cols, rows));
 }
@@ -447,7 +448,10 @@ async function suivi(box) {
 async function gerer(body) {
   const { data, error } = await sb.functions.invoke('manage-user', { body });
   if (error) { let m = error.message; try { const j = await error.context.json(); if (j.error) m = j.error; } catch {} throw new Error(m); }
-  if (data?.error) throw new Error(data.error); return data;
+  if (data?.error) throw new Error(data.error);
+  const J = { update: ['Compte modifié', body.email || body.user_id, `${body.prenom || ''} ${body.nom || ''}, rôle ${body.role || ''}`], reset_password: ['Mot de passe réinitialisé', body.user_id], delete: ['Compte supprimé ou archivé', body.user_id], purge_eleves: ['Comptes élèves supprimés', '', `${data?.supprimes ?? '?'} supprimé(s), ${data?.archives ?? '?'} anonymisé(s)`] }[body.action];
+  if (J) noter(J[0], J[1] || '', J[2] || '');
+  return data;
 }
 function dialogue(titre, contenu, actions) {
   const dlg = h('dialog'); const close = () => { dlg.close(); dlg.remove(); };
@@ -484,6 +488,7 @@ async function comptes(box, keep) {
     const { data, error } = await sb.functions.invoke('create-user', { body: { users } });
     if (error) { res.replaceChildren(h('p', { class: 'err' }, await fnError(error))); return; }
     const l = data.results;
+    noter('Comptes créés', role.value === 'prof' ? 'professeurs' : 'élèves', l.filter((r) => !r.error).map((r) => r.email).join(', '));
     const out = [h('p', { class: 'ok' }, 'À imprimer / copier maintenant : les mots de passe ne seront plus affichés.'),
       h('table', {}, h('tr', {}, ['Nom', 'E-mail', 'Mot de passe / erreur'].map((x) => h('th', {}, x))), l.map((r) => h('tr', {}, h('td', {}, `${r.prenom || ''} ${r.nom || ''}`), h('td', {}, r.email), h('td', { class: r.error ? 'err' : '' }, r.error || r.password)))),
       h('button', { onclick: () => download('comptes.csv', toCSV(l.map((r) => ({ prenom: r.prenom, nom: r.nom, email: r.email, mot_de_passe: r.password || '', erreur: r.error || '' })))) }, 'Télécharger CSV')];
@@ -513,6 +518,7 @@ async function sauvegarde() {
   dl('suivi_eleves', must(await sb.from('vue_suivi_eleves').select('*')));
   fichiers.push({ name: 'LISEZMOI.txt', text: `Sauvegarde Plants du lycée du ${jour}\r\n\r\nChaque fichier .csv s'ouvre avec Excel ou LibreOffice (séparateur point-virgule, encodage UTF-8).\r\nFichiers : ${fichiers.map((f) => f.name).join(', ')}.\r\nContient des données personnelles (clients) : à conserver en lieu sûr et à ne pas diffuser.\r\n` });
   downloadBlob(`sauvegarde_plants_${jour}.zip`, zipBlob(fichiers));
+  noter('Sauvegarde téléchargée', `sauvegarde_plants_${jour}.zip`, fichiers.length + ' fichier(s)');
 }
 async function syncAvant() {
   const { data, error } = await sb.functions.invoke('sync-sheet', { body: {} });
@@ -529,16 +535,16 @@ async function campagne(box) {
       h('p', {}, 'Le changement d\'année est automatique : une campagne va de septembre à août (production en automne, ventes au printemps). Les nouveaux stocks et ventes comptent tout de suite pour la campagne suivante, et le Google Sheet crée tout seul l\'onglet de la nouvelle année. Il n\'y a rien à régler.'),
       h('p', { class: 'mut' }, 'Avant toute suppression : la mise à jour du Google Sheet est lancée automatiquement, et une sauvegarde CSV peut être téléchargée.'),
       h('div', { class: 'bar' }, btn('Télécharger la sauvegarde (ZIP)', async () => { await sauvegarde(); ok('Sauvegarde téléchargée : un seul fichier ZIP contenant tous les CSV.'); }, 'pri'),
-        btn('Dégeler le Google Sheet', async () => { const { error } = await sb.rpc('degeler_sheet'); if (error) throw error; ok('Google Sheet dégelé : il se remet à jour à partir des données actuelles (dans la minute).'); }, '')),
+        btn('Dégeler le Google Sheet', async () => { const { error } = await sb.rpc('degeler_sheet'); if (error) throw error; noter('Google Sheet dégelé'); ok('Google Sheet dégelé : il se remet à jour à partir des données actuelles (dans la minute).'); }, '')),
       h('p', { class: 'mut' }, 'Quand une suppression est faite pendant la campagne en cours (essais, tests), le Google Sheet de cette campagne est figé pour ne pas perdre ses chiffres. « Dégeler » le remet à jour normalement. À ne pas utiliser en vraie fin de campagne : l\'année suivante s\'ouvre toute seule en septembre.')),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Élèves'),
       h('p', { class: 'mut' }, 'Désactiver : plus de connexion possible, historique conservé. Supprimer : comptes effacés ; ceux qui ont un historique sont anonymisés (« Ancien élève ») et bloqués.'),
       h('div', { class: 'bar' },
-        btn('Désactiver tous les élèves', async () => { if (!confirm('Désactiver TOUS les comptes élèves ?')) return; const { data, error } = await sb.rpc('archiver_eleves'); if (error) throw error; ok(data + ' compte(s) désactivé(s).'); }),
+        btn('Désactiver tous les élèves', async () => { if (!confirm('Désactiver TOUS les comptes élèves ?')) return; const { data, error } = await sb.rpc('archiver_eleves'); if (error) throw error; noter('Tous les élèves désactivés', '', data + ' compte(s)'); ok(data + ' compte(s) désactivé(s).'); }),
         btn('Supprimer tous les comptes élèves', async () => { if (!demander('SUPPRIMER')) return; const d = await gerer({ action: 'purge_eleves' }); ok(`${d.supprimes} compte(s) supprimé(s), ${d.archives} anonymisé(s).`); }))),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Commandes et ventes'),
       h('p', { class: 'mut' }, 'Supprime toutes les commandes en ligne et toutes les ventes de caisse (le catalogue, le stock et les fiches clients restent). Refusé s\'il reste des commandes non retirées ou des virements à recevoir.'),
-      btn('Supprimer toutes les commandes et ventes', async () => { if (!demander('SUPPRIMER')) return; if (!(await syncAvant())) return; const { data, error } = await sb.rpc('purger_commandes'); if (error) throw error; ok(`${data.commandes} commande(s) et ${data.ventes_caisse} vente(s) de caisse supprimées.`); })),
+      btn('Supprimer toutes les commandes et ventes', async () => { if (!demander('SUPPRIMER')) return; if (!(await syncAvant())) return; const { data, error } = await sb.rpc('purger_commandes'); if (error) throw error; noter('Commandes et ventes supprimées', '', `${data.commandes} commande(s), ${data.ventes_caisse} vente(s) de caisse`); ok(`${data.commandes} commande(s) et ${data.ventes_caisse} vente(s) de caisse supprimées.`); })),
     h('div', { class: 'panel' }, h('h2', { style: 'margin-top:0' }, 'Tout supprimer et repartir à zéro'),
       h('p', { class: 'mut' }, 'Supprime les commandes, les ventes, tout le catalogue et le stock, les retraits et les comptes élèves. Sont conservés : les comptes professeurs, les canaux de vente et les fiches clients. Une sauvegarde CSV est téléchargée avant, et le Google Sheet est mis à jour.'),
       btn('Tout supprimer — nouvelle campagne', async () => {
@@ -546,6 +552,7 @@ async function campagne(box) {
         if (!(await syncAvant())) return;
         await sauvegarde();
         const { data, error } = await sb.rpc('nouvelle_campagne'); if (error) throw error;
+        noter('NOUVELLE CAMPAGNE : tout supprimé', '', `${data.commandes} commande(s), ${data.ventes_caisse} vente(s), ${data.produits} produit(s)`);
         const d = await gerer({ action: 'purge_eleves' });
         ok(`Terminé : ${data.commandes} commande(s), ${data.ventes_caisse} vente(s), ${data.produits} produit(s) supprimés ; ${d.supprimes} compte(s) élève supprimé(s), ${d.archives} anonymisé(s).`); })),
     sortie);
@@ -584,4 +591,21 @@ async function structureView(box) {
 function lienPrive(id) {
   const url = new URL('index.html?vente=' + id, location.href).href;
   (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => alert('Lien copié :\n' + url), () => prompt('Copiez ce lien :', url));
+}
+
+// ---------- JOURNAL (professeurs) ----------
+async function journalView(box) {
+  const { data, error } = await sb.from('journal').select('*').order('created_at', { ascending: false }).limit(3000);
+  if (error) { box.replaceChildren(h('p', { class: 'err' }, 'Journal indisponible (migration 29 exécutée ?) : ' + error.message)); return; }
+  const rows = data.map((r) => ({ ...r, quand: new Date(r.created_at).toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }).slice(0, 16) }));
+  const cols = [
+    { key: 'quand', label: 'Date et heure' },
+    { key: 'acteur', label: 'Qui', type: 'select' },
+    { key: 'action', label: 'Action', type: 'select' },
+    { key: 'objet', label: 'Concerne', get: (r) => r.objet || '' },
+    { key: 'detail', label: 'Détail', get: (r) => r.detail || '' }];
+  box.replaceChildren(
+    h('p', { class: 'mut' }, 'Journal d\u2019activité : qui a fait quoi, et quand (prix, produits, canaux, catégories, retraits, commandes, comptes, fin de campagne, sauvegardes). Non modifiable. Les ' + rows.length + ' dernières actions sont affichées. Les mouvements de stock et les ventes de caisse ont leur propre historique (onglets Stock et Ventes caisse).'),
+    h('div', { class: 'bar' }, h('button', { onclick: () => download('journal.csv', toCSV(rows.map((r) => ({ date: r.created_at, qui: r.acteur, action: r.action, concerne: r.objet, detail: r.detail })))) }, 'Exporter CSV')),
+    dataTable('journal', cols, rows, {}));
 }

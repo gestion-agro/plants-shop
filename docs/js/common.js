@@ -166,3 +166,6 @@ async function chargerCategories() {
   try { const { data, error } = await sb.from('categories').select('nom,icone').order('nom'); if (!error && data && data.length) return data; } catch {}
   return CAT_DEFAUT;
 }
+
+// Journal d'activité : note une action sensible (comptes, fin de campagne, sauvegarde…) ; ne bloque jamais l'action si le journal est indisponible.
+async function noter(action, objet = '', detail = '') { try { await sb.rpc('noter_journal', { p_action: action, p_objet: objet, p_detail: detail }); } catch {} }
