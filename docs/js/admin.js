@@ -675,21 +675,22 @@ async function questionnaireView(box) {
   const carte = (q, i) => {
     const lib = h('input', { value: q.libelle, maxlength: 120, 'aria-label': 'Question' }), typ = h('select', { 'aria-label': 'Type de réponse' }, TYPES.map(([v, l]) => h('option', { value: v, selected: q.type === v }, l)));
     const opt = h('textarea', { rows: 4, 'aria-label': 'Choix possibles' }, q.options || ''), ob = h('input', { type: 'checkbox', checked: q.obligatoire }), ac = h('input', { type: 'checkbox', checked: q.actif });
-    const lopt = h('label', {}, '', opt), maj = () => { lopt.firstChild.textContent = typ.value === 'choix' ? 'Réponses possibles (une par ligne)' : 'Tranches pour le tableur (une par ligne, ex. 18-29 ; facultatif)'; lopt.hidden = typ.value === 'texte'; }; typ.onchange = maj; maj();
+    const lopt = h('label', {}, '', opt), maj = () => { lopt.firstChild.textContent = 'Réponses possibles (une par ligne)'; lopt.hidden = typ.value !== 'choix'; }; typ.onchange = maj; maj();
     return h('div', { class: 'panel' }, h('div', { class: 'cols' }, h('label', {}, 'Question', lib), h('label', {}, 'Type de réponse', typ), lopt),
       h('div', { class: 'bar' }, h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ob, 'Obligatoire'), h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ac, 'Affichée sur le site'),
         h('button', { class: 'pri', onclick: async () => { if (lib.value.trim().length < 2) return notif('Question trop courte');
-          const { error } = await sb.from('questions').update({ libelle: lib.value.trim(), type: typ.value, options: typ.value === 'texte' ? '' : opt.value.trim(), obligatoire: ob.checked, actif: ac.checked }).eq('id', q.id);
+          const { error } = await sb.from('questions').update({ libelle: lib.value.trim(), type: typ.value, options: typ.value === 'choix' ? opt.value.trim() : (typ.value === 'nombre' ? (q.options || '') : ''), obligatoire: ob.checked, actif: ac.checked }).eq('id', q.id);
           if (error) return notif(error.message); noter('Questionnaire : question modifiée', lib.value.trim(), `${typ.value}${ob.checked ? ', obligatoire' : ''}${ac.checked ? '' : ', masquée'}`); notif('Question enregistrée'); show(); } }, 'Enregistrer'),
         h('button', { onclick: () => bouger(i, -1), disabled: i === 0, 'aria-label': 'Monter' }, '↑'), h('button', { onclick: () => bouger(i, 1), disabled: i === qs.length - 1, 'aria-label': 'Descendre' }, '↓'),
         h('button', { class: 'bad', onclick: async () => { if (!confirm(`Supprimer la question « ${q.libelle} » ? Les réponses déjà données restent enregistrées.`)) return;
           const { error } = await sb.from('questions').delete().eq('id', q.id); if (error) return notif(error.message); noter('Questionnaire : question supprimée', q.libelle); show(); } }, 'Supprimer')));
   };
-  const nl = h('input', { name: 'libelle', required: true, maxlength: 120, placeholder: 'ex. Comment avez-vous connu la vente ?' }), nt = h('select', {}, TYPES.map(([v, l]) => h('option', { value: v }, l))), no = h('textarea', { rows: 3, placeholder: 'Une réponse possible par ligne (type « choix »)' });
+  const nl = h('input', { name: 'libelle', required: true, maxlength: 120, placeholder: 'ex. Comment avez-vous connu la vente ?' }), nt = h('select', {}, TYPES.map(([v, l]) => h('option', { value: v }, l))), no = h('textarea', { rows: 3, placeholder: 'Une réponse par ligne' });
+  const lnew = h('label', { hidden: true }, 'Réponses possibles (une par ligne)', no); nt.onchange = () => { lnew.hidden = nt.value !== 'choix'; no.required = nt.value === 'choix'; };
   const add = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault();
-    const { error } = await sb.from('questions').insert({ libelle: nl.value.trim(), type: nt.value, options: nt.value === 'texte' ? '' : no.value.trim(), ordre: qs.length + 1 });
+    const { error } = await sb.from('questions').insert({ libelle: nl.value.trim(), type: nt.value, options: nt.value === 'choix' ? no.value.trim() : '', ordre: qs.length + 1 });
     if (error) return notif(error.message); noter('Questionnaire : question ajoutée', nl.value.trim()); show(); } },
-    h('h2', { style: 'margin-top:0' }, 'Nouvelle question'), h('div', { class: 'cols' }, h('label', {}, 'Question', nl), h('label', {}, 'Type de réponse', nt), h('label', {}, 'Choix / tranches', no)), h('button', { class: 'pri' }, 'Ajouter la question'));
+    h('h2', { style: 'margin-top:0' }, 'Nouvelle question'), h('div', { class: 'cols' }, h('label', {}, 'Question', nl), h('label', {}, 'Type de réponse', nt), lnew), h('button', { class: 'pri' }, 'Ajouter la question'));
   box.replaceChildren(h('p', { class: 'mut' }, 'Ces questions s\u2019affichent dans le panier de la boutique, sous les coordonnées du client. Les réponses restent liées à la commande ; le Google Sheet ne reçoit que des résultats anonymes (nombre de réponses par choix ou par tranche, onglet « Questionnaire »). Pensez à vérifier le texte de consentement (mentions légales) si vous ajoutez des questions sensibles.'),
     ...qs.map(carte), add);
 }
