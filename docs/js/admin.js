@@ -691,5 +691,5 @@ async function questionnaireView(box) {
     if (error) return notif(error.message); noter('Questionnaire : question ajoutée', nl.value.trim()); show(); } },
     h('h2', { style: 'margin-top:0' }, 'Nouvelle question'), h('div', { class: 'cols' }, h('label', {}, 'Question', nl), h('label', {}, 'Type de réponse', nt), h('label', {}, 'Choix / tranches', no)), h('button', { class: 'pri' }, 'Ajouter la question'));
   box.replaceChildren(h('p', { class: 'mut' }, 'Ces questions s\u2019affichent dans le panier de la boutique, sous les coordonnées du client. Les réponses restent liées à la commande ; le Google Sheet ne reçoit que des résultats anonymes (nombre de réponses par choix ou par tranche, onglet « Questionnaire »). Pensez à vérifier le texte de consentement (mentions légales) si vous ajoutez des questions sensibles.'),
-    qs.map(carte), add);
+    ...qs.map(carte), add);
 }
