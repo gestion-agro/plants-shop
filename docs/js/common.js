@@ -159,3 +159,10 @@ function zipBlob(files) {   // files : [{ name, text }]
   return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
 }
 function downloadBlob(name, blob) { const a = h('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+
+// Catégories de produits (table « categories », gérée dans l'espace lycée) ; valeurs par défaut si la table n'existe pas encore.
+const CAT_DEFAUT = [{ nom: 'maraîcher', icone: '🍅' }, { nom: 'fleurs', icone: '🌸' }, { nom: 'aromatiques', icone: '🌿' }];
+async function chargerCategories() {
+  try { const { data, error } = await sb.from('categories').select('nom,icone').order('nom'); if (!error && data && data.length) return data; } catch {}
+  return CAT_DEFAUT;
+}

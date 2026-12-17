@@ -210,7 +210,7 @@ function editProduit(p) {
   const dlg = h('dialog'); const msg = h('p', { class: 'err' });
   const F = (label, el) => h('label', {}, label, el);
   const nom = h('input', { value: p.nom, required: true }), variete = h('input', { value: p.variete || '' }),
-    cat = h('select', {}, CATEGORIES.map((c) => h('option', { value: c, selected: c === p.categorie }, c))),
+    cat = h('select', {}, [...new Set([...CATEGORIES, p.categorie])].map((c) => h('option', { value: c, selected: c === p.categorie }, c))),
     prix = h('input', { type: 'number', step: '0.01', min: 0, value: p.prix }),
     desc = h('textarea', { rows: 5 }), url = h('input', { type: 'url', value: p.image_url || '', placeholder: 'https://…' }),
     file = h('input', { type: 'file', accept: 'image/*' }),
@@ -277,6 +277,7 @@ function visibleBox(p) {
 
 // ---------- PRODUITS (catalogue) ----------
 async function produitsView(box) {
+  const cats = await chargerCategories(); CATEGORIES.splice(0, CATEGORIES.length, ...cats.map((c) => c.nom));
   const rows = must(await sb.from('produits').select('*').order('categorie').order('nom'));
   const f = h('form', { onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const file = f.photo.files[0];
     let url = d.image_url || null; try { if (file) url = await uploadPhoto(file); } catch (x) { return alert('Photo : ' + x.message); }
@@ -315,7 +316,24 @@ async function produitsView(box) {
     { key: 'prix', label: 'Prix €', type: 'num', render: (p) => h('input', { type: 'number', step: '0.01', value: p.prix, style: 'width:90px', onchange: async (e) => { const { error } = await sb.from('produits').update({ prix: +e.target.value }).eq('id', p.id); if (error) alert(error.message); else p.prix = +e.target.value; } }) },
     { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: visibleBox },
     { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), estProf() && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
-  box.replaceChildren(h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Nouveau produit')), f),
+  // gestion des catégories
+  const compte = (nom) => rows.filter((p) => p.categorie === nom).length, cmsg = h('p', { class: 'err' });
+  const cform = h('form', { class: 'bar', onsubmit: async (e) => { e.preventDefault(); const nom = cform.cnom.value.trim().toLowerCase(); if (nom.length < 2) return;
+    const { error } = await sb.from('categories').insert({ nom, icone: cform.cico.value.trim() || '🌱' });
+    if (error) { cmsg.textContent = error.code === '23505' ? 'Cette catégorie existe déjà.' : error.message; return; } notif('Catégorie ajoutée'); show(); } },
+    h('label', {}, 'Nouvelle catégorie', h('input', { name: 'cnom', required: true, maxlength: 40, placeholder: 'ex. arbustes' })),
+    h('label', {}, 'Icône (emoji)', h('input', { name: 'cico', maxlength: 4, size: 4, placeholder: '🌳' })), h('button', { class: 'pri' }, 'Ajouter la catégorie'));
+  const cligne = (c) => h('tr', {}, h('td', {}, (c.icone || '🌱') + ' ' + c.nom), h('td', {}, compte(c.nom) + ' produit(s)'), h('td', {},
+    h('button', { onclick: async () => { const n = prompt('Nouveau nom de la catégorie (ses ' + compte(c.nom) + ' produit(s) suivent) :', c.nom); if (!n || n.trim().toLowerCase() === c.nom) return;
+      const { error } = await sb.rpc('renommer_categorie', { p_ancien: c.nom, p_nouveau: n }); if (error) { notif(error.message); return; } notif('Catégorie renommée'); show(); } }, 'Renommer'),
+    h('button', { onclick: async () => { const i = prompt('Icône (un emoji) :', c.icone || '🌱'); if (!i || !i.trim()) return;
+      const { error } = await sb.from('categories').update({ icone: i.trim() }).eq('nom', c.nom); if (error) { notif(error.message); return; } notif('Icône modifiée'); show(); } }, 'Icône'),
+    h('button', { class: 'bad', onclick: async () => { if (!confirm(`Supprimer la catégorie « ${c.nom} » ?`)) return;
+      const { error } = await sb.rpc('supprimer_categorie', { p_nom: c.nom }); if (error) { notif(error.message); return; } notif('Catégorie supprimée'); show(); } }, 'Supprimer')));
+  const catPanel = h('details', { class: 'panel' }, h('summary', {}, h('b', {}, 'Catégories de produits')),
+    h('p', { class: 'mut' }, 'Les catégories servent de filtres sur la boutique et la caisse. Une catégorie ne peut être supprimée que si elle ne contient plus aucun produit ; sinon, renommez-la.'),
+    cform, cmsg, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Catégorie', 'Contenu', ''].map((x) => h('th', {}, x))), cats.map(cligne))));
+  box.replaceChildren(h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Nouveau produit')), f), catPanel,
     h('div', { class: 'bar' }, h('button', { onclick: modele }, 'Télécharger le modèle Excel'), h('button', { onclick: () => imp.click() }, 'Importer (Excel ou CSV)'), imp,
       h('button', { onclick: () => download('produits.csv', toCSV(rows.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, prix: p.prix, stock: p.stock, description: p.description, photo: p.image_url, visible: p.actif ? 'oui' : 'non' })))) }, 'Exporter CSV')),
     dataTable('produits', cols, rows, { actif: 'oui' }));

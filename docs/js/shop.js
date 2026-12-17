@@ -2,7 +2,7 @@ document.getElementById('titre').textContent = C.NOM_BOUTIQUE;
 let produits = [], creneaux = [], creneauxErr = '';
 let cart = {}; try { cart = JSON.parse(localStorage.getItem('cart') || '{}'); } catch { cart = {}; }
 const save = () => { try { localStorage.setItem('cart', JSON.stringify(cart)); } catch {} document.getElementById('n').textContent = Object.values(cart).reduce((a, b) => a + b, 0); };
-const ICON = { 'maraîcher': '🍅', 'fleurs': '🌸', 'aromatiques': '🌿' };
+let ICON = { 'maraîcher': '🍅', 'fleurs': '🌸', 'aromatiques': '🌿' };
 
 const norm = (x) => String(x || '').replace(/œ/gi, 'oe').replace(/æ/gi, 'ae').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 // 14:00:00 -> 14h ; 14:30:00 -> 14h30
@@ -14,6 +14,7 @@ async function load() {
   const { data, error } = await sb.from('produits').select('*').eq('actif', true).order('categorie').order('nom');
   if (error) { document.getElementById('liste').append(h('p', { class: 'err' }, 'Chargement impossible : ' + error.message)); return; }
   produits = data;
+  try { ICON = Object.fromEntries((await chargerCategories()).map((c) => [c.nom.toLowerCase(), c.icone])); } catch {}
   const cats = [...new Set(produits.map((p) => p.categorie))];
   if (!cats.includes(cat)) cat = '';
   load2(cats);
