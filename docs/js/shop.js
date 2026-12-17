@@ -1,3 +1,4 @@
+let QUESTIONS = [];
 document.getElementById('titre').textContent = C.NOM_BOUTIQUE;
 let produits = [], creneaux = [], creneauxErr = '';
 let cart = {}; try { cart = JSON.parse(localStorage.getItem('cart') || '{}'); } catch { cart = {}; }
@@ -15,6 +16,7 @@ async function load() {
   if (error) { document.getElementById('liste').append(h('p', { class: 'err' }, 'Chargement impossible : ' + error.message)); return; }
   produits = data;
   try { ICON = Object.fromEntries((await chargerCategories()).map((c) => [c.nom.toLowerCase(), c.icone])); } catch {}
+  try { QUESTIONS = (await sb.from('questions').select('id,libelle,type,options,obligatoire').eq('actif', true).order('ordre')).data || []; } catch { QUESTIONS = []; }
   const cats = [...new Set(produits.map((p) => p.categorie))];
   if (!cats.includes(cat)) cat = '';
   load2(cats);
@@ -104,6 +106,9 @@ function openCart() {
   if (!lines.length) { f.append(h('p', {}, 'Votre panier est vide.'), h('button', { value: 'x' }, 'Fermer')); document.getElementById('dlg').showModal(); return; }
   const total = lines.reduce((a, [p, q]) => a + p.prix * q, 0);
   const msg = h('p', { class: 'err', role: 'alert' });
+  const questionsBloc = () => h('div', { class: 'cols' }, QUESTIONS.map((q) => { const nom = 'q_' + q.id, lib = q.libelle + (q.obligatoire ? '' : ' (facultatif)');
+    if (q.type === 'choix') return h('label', {}, lib, h('select', { name: nom, required: q.obligatoire }, h('option', { value: '' }, '—'), (q.options || '').split('\n').map((x) => x.trim()).filter(Boolean).map((x) => h('option', { value: x }, x))));
+    return h('label', {}, lib, h('input', { name: nom, required: q.obligatoire, maxlength: 200, ...(q.type === 'nombre' ? { type: 'number', min: 0, max: 999 } : {}) })); }));
   const sel = h('select', { name: 'creneau', required: true }, h('option', { value: '' }, '— choisir —'),
     creneaux.map((c) => h('option', { value: c.id }, `${c.canaux?.nom ?? 'Retrait'}${c.libelle ? ' – ' + c.libelle : ''} — ${quand(c)}`)));
   const I = (label, name, attrs = {}) => h('label', {}, label, h('input', { name, ...attrs }));
@@ -116,13 +121,11 @@ function openCart() {
     vente ? h('p', {}, h('b', {}, 'Retrait : '), `${vente.canal}${vente.libelle ? ' – ' + vente.libelle : ''} — ${quand(vente)}`, h('input', { type: 'hidden', name: 'creneau', value: vente.id })) : h('label', {}, 'Canal et date de retrait', sel),
     vente ? '' : creneauxErr ? h('p', { class: 'err' }, 'Retraits non chargés : ' + creneauxErr) : !creneaux.length ? h('p', { class: 'err' }, 'Aucun retrait n\'est ouvert pour le moment. Revenez bientôt !') : '',
     h('div', { class: 'cols' }, I('Prénom', 'prenom', { required: true, autocomplete: 'given-name' }), I('Nom', 'nom', { required: true, autocomplete: 'family-name' }),
-      I('E-mail', 'email', { type: 'email', required: true, autocomplete: 'email' }), I('Téléphone', 'tel', { type: 'tel', autocomplete: 'tel' }),
-      I('Âge', 'age', { type: 'number', min: 5, max: 120 }),
-      h('label', {}, 'Catégorie socio-professionnelle', h('select', { name: 'csp' }, h('option', { value: '' }, '—'),
-        ['Agriculteur exploitant', 'Artisan, commerçant, chef d’entreprise', 'Cadre, profession intellectuelle supérieure', 'Profession intermédiaire', 'Employé', 'Ouvrier', 'Retraité', 'Étudiant / lycéen', 'Sans activité'].map((x) => h('option', { value: x }, x))))),
+      I('E-mail', 'email', { type: 'email', required: true, autocomplete: 'email' }), I('Téléphone', 'tel', { type: 'tel', autocomplete: 'tel' })),
+    questionsBloc(),
     h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'subst' }), h('span', {}, 'Si un plant venait à manquer, j’autorise la boutique à le remplacer par un autre plant équivalent (au même prix).')),
     h('label', { style: 'flex-direction:row;gap:8px;align-items:flex-start;margin-top:8px' }, h('input', { type: 'checkbox', name: 'consent', required: true }),
-      h('span', {}, 'J’accepte que mes données (identité, contact, âge, CSP) soient enregistrées par ' + structNom + ' pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment. ', h('a', { href: 'mentions.html', target: '_blank' }, 'En savoir plus'))),
+      h('span', {}, 'J’accepte que mes données (identité, contact' + (QUESTIONS.length ? ', réponses au questionnaire' : '') + ') soient enregistrées par ' + structNom + ' pour gérer ma commande et adapter l’offre. Je peux demander leur suppression à tout moment. ', h('a', { href: 'mentions.html', target: '_blank' }, 'En savoir plus'))),
     msg, h('div', { class: 'bar' }, submit, h('button', { value: 'x', formnovalidate: true }, 'Fermer')));
   f.onsubmit = async (e) => {
     if (e.submitter !== submit) return; e.preventDefault(); submit.disabled = true; msg.textContent = '';
@@ -130,7 +133,7 @@ function openCart() {
     if (rt.length) { openCart(); toast('Panier mis à jour — plus disponible : ' + rt.join(', ') + '. Vérifiez-le puis validez de nouveau.'); return; }
     const d = Object.fromEntries(new FormData(f));
     const { data, error } = await sb.rpc('passer_commande', {
-      p_client: { prenom: d.prenom, nom: d.nom, email: d.email, tel: d.tel, age: d.age, csp: d.csp, consentement: !!d.consent, substitution: !!d.subst },
+      p_client: { prenom: d.prenom, nom: d.nom, email: d.email, tel: d.tel, reponses: Object.fromEntries(QUESTIONS.map((q) => [q.id, (d['q_' + q.id] ?? '').toString().trim()]).filter(([, v]) => v !== '')), consentement: !!d.consent, substitution: !!d.subst },
       p_creneau: d.creneau, p_lignes: lines.map(([p, q]) => ({ produit_id: p.id, quantite: q })) });
     if (error) { msg.textContent = error.message; submit.disabled = false; return; }
     cart = {}; save();

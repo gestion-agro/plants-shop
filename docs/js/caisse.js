@@ -12,6 +12,7 @@ async function start() {
   if (!session) return loginView();
   const { data: p } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
   if (!p || !p.actif) { app.replaceChildren(h('p', { class: 'err' }, 'Compte non autorisé ou désactivé.')); return; }
+  if (p.role === 'btsa2') { document.getElementById('out').hidden = false; document.getElementById('out').onclick = async () => { await sb.auth.signOut(); location.reload(); }; app.replaceChildren(h('p', { class: 'err' }, 'La caisse n’est pas ouverte aux BTSA 2. Utilisez l’espace lycée (Mes produits, Stock, Mes ventes).')); return; }
   me = p; document.getElementById('who').textContent = `${p.prenom} ${p.nom}`; document.getElementById('out').hidden = false; addAccountButton();
   if (!window._al) window._al = autoLogout({ minutes: 60 });
   const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', p.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);

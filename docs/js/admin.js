@@ -1,7 +1,10 @@
 const app = document.getElementById('app');
 let me = null, tab = 'commandes';
 const estAdmin = () => me.role === 'admin', estProf = () => me.role === 'prof' || me.role === 'admin';
-const ROLE = { admin: 'administrateur', prof: 'professeur', eleve: 'élève' };
+const ROLE = { admin: 'administrateur', prof: 'professeur', bachelor: 'Bachelor', btsa1: 'BTSA 1', btsa2: 'BTSA 2', eleve: 'élève' };
+const STUD = ['btsa1', 'btsa2', 'bachelor'];                       // rôles d'élèves
+const estBtsa2 = () => me.role === 'btsa2', estCatalogue = () => ['bachelor', 'prof', 'admin'].includes(me.role);   // catalogue = produits, catégories, questionnaire
+const peutEcrireProduits = () => estCatalogue() || estBtsa2();
 const STAT = { en_attente: 'En attente', validee: 'Validée', preparee: 'Préparée', retiree: 'Retirée', annulee: 'Annulée' };
 
 async function start() {
@@ -31,13 +34,16 @@ async function show() {
   const body = h('div');
   const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', me.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
   if (pend && pend.length) { app.replaceChildren(body); return prepScreen(body, pend[0]).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message))); }
-  const tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['canaux', 'Canaux'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
+  let tabs = [['commandes', 'Commandes'], ['caisse', 'Ventes caisse'], ['produits', 'Produits'], ['stock', 'Stock'], ['creneaux', 'Retraits'], ['canaux', 'Canaux'], ['clients', 'Clients'], ['suivi', 'Suivi élèves']];
+  if (estBtsa2()) tabs = [['produits', 'Mes produits'], ['stock', 'Stock'], ['mesventes', 'Mes ventes']];
+  else if (estCatalogue()) tabs.splice(4, 0, ['questionnaire', 'Questionnaire']);
   if (estProf()) tabs.push(['comptes', 'Comptes'], ['structure', 'Structure'], ['campagne', 'Fin de campagne'], ['journal', 'Journal']);
-  const TEL = ['commandes', 'stock', 'creneaux'];   // onglets gardés sur téléphone ; les autres : ordinateur uniquement
-  if (matchMedia('(max-width:700px)').matches && !TEL.includes(tab)) tab = 'commandes';
+  if (!tabs.some((t) => t[0] === tab)) tab = tabs[0][0];
+  const TEL = estBtsa2() ? ['produits', 'stock', 'mesventes'] : ['commandes', 'stock', 'creneaux'];   // onglets gardés sur téléphone ; les autres : ordinateur uniquement
+  if (matchMedia('(max-width:700px)').matches && !TEL.includes(tab)) tab = tabs[0][0];
   app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: (tab === k ? 'on' : '') + (TEL.includes(k) ? '' : ' pc'), onclick: () => { tab = k; show(); } }, l))),
     h('p', { class: 'mut phone-note' }, 'Produits, clients, comptes, canaux, caisse, structure et fin de campagne sont disponibles sur ordinateur.'), body);
-  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne, journal: journalView })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
+  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne, journal: journalView, questionnaire: questionnaireView, mesventes: mesVentesView })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
 }
 const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
 
@@ -279,7 +285,12 @@ function visibleBox(p) {
 // ---------- PRODUITS (catalogue) ----------
 async function produitsView(box) {
   const cats = await chargerCategories(); CATEGORIES.splice(0, CATEGORIES.length, ...cats.map((c) => c.nom));
-  const rows = must(await sb.from('produits').select('*').order('categorie').order('nom'));
+  let rows = must(await sb.from('produits').select('*').order('categorie').order('nom'));
+  if (estBtsa2()) {   // un BTSA 2 ne voit et ne modifie que les produits de ses catégories
+    const permis = new Set(must(await sb.rpc('mes_categories'))); rows = rows.filter((p) => permis.has(p.categorie)); CATEGORIES.splice(0, CATEGORIES.length, ...[...permis]);
+    if (!permis.size) { box.replaceChildren(h('p', { class: 'mut' }, 'Aucune catégorie ne vous est attribuée pour le moment. Demandez à un Bachelor ou à un professeur de vous en attribuer (onglet Produits › Catégories).')); return; }
+  }
+  const ecriture = peutEcrireProduits();
   const f = h('form', { onsubmit: async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(f)); const file = f.photo.files[0];
     let url = d.image_url || null; try { if (file) url = await uploadPhoto(file); } catch (x) { return alert('Photo : ' + x.message); }
     const { data, error } = await sb.from('produits').insert({ nom: d.nom, categorie: d.categorie, variete: d.variete || null, prix: +d.prix, description: d.description || null, image_url: url }).select().single();
@@ -311,12 +322,14 @@ async function produitsView(box) {
   const suppr = async (p) => { if (!confirm(`Supprimer définitivement « ${libP(p)} » ?`)) return;
     const { error } = await sb.rpc('supprimer_produit', { p_id: p.id }); if (error) alert(error.message); else show(); };
   const cols = [
-    { key: 'photo', label: 'Photo', sort: false, filter: false, render: photoBtn },
+    ecriture && { key: 'photo', label: 'Photo', sort: false, filter: false, render: photoBtn },
     { key: 'nom', label: 'Espèce' }, { key: 'variete', label: 'Variété', get: (p) => p.variete || '' },
     { key: 'categorie', label: 'Catégorie', type: 'select' },
     { key: 'prix', label: 'Prix €', type: 'num', render: (p) => h('input', { type: 'number', step: '0.01', value: p.prix, style: 'width:90px', onchange: async (e) => { const { error } = await sb.from('produits').update({ prix: +e.target.value }).eq('id', p.id); if (error) alert(error.message); else p.prix = +e.target.value; } }) },
     { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: visibleBox },
     { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), estProf() && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
+  const colsF = cols.filter(Boolean).filter((c) => ecriture || c.key !== 'act'); if (!ecriture) colsF.forEach((c) => { if (c.key === 'prix' || c.key === 'actif') delete c.render; });
+  const attribPanel = estCatalogue() ? await attribBloc(cats) : '';
   // gestion des catégories
   const compte = (nom) => rows.filter((p) => p.categorie === nom).length, cmsg = h('p', { class: 'err' });
   const cform = h('form', { class: 'bar', onsubmit: async (e) => { e.preventDefault(); const nom = cform.cnom.value.trim(); if (nom.length < 2) return;
@@ -334,22 +347,24 @@ async function produitsView(box) {
   const catPanel = h('details', { class: 'panel' }, h('summary', {}, h('b', {}, 'Catégories de produits')),
     h('p', { class: 'mut' }, 'Les catégories servent de filtres sur la boutique et la caisse. Une catégorie ne peut être supprimée que si elle ne contient plus aucun produit ; sinon, renommez-la.'),
     cform, cmsg, h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Catégorie', 'Contenu', ''].map((x) => h('th', {}, x))), cats.map(cligne))));
-  box.replaceChildren(h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Nouveau produit')), f), catPanel,
-    h('div', { class: 'bar' }, h('button', { onclick: modele }, 'Télécharger le modèle Excel'), h('button', { onclick: () => imp.click() }, 'Importer (Excel ou CSV)'), imp,
+  box.replaceChildren(ecriture ? h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Nouveau produit')), f) : h('p', { class: 'mut' }, 'Catalogue en lecture seule : les produits sont créés et modifiés par les Bachelor et les professeurs (BTSA 2 pour leurs catégories).'),
+    estCatalogue() ? catPanel : '', attribPanel,
+    h('div', { class: 'bar' }, ...(ecriture ? [h('button', { onclick: modele }, 'Télécharger le modèle Excel'), h('button', { onclick: () => imp.click() }, 'Importer (Excel ou CSV)'), imp] : []),
       h('button', { onclick: () => download('produits.csv', toCSV(rows.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, prix: p.prix, stock: p.stock, description: p.description, photo: p.image_url, visible: p.actif ? 'oui' : 'non' })))) }, 'Exporter CSV')),
-    dataTable('produits', cols, rows, { actif: 'oui' }));
+    dataTable('produits', colsF, rows, { actif: 'oui' }));
 }
 
 // ---------- STOCK ----------
 async function stock(box) {
-  const rows = must(await sb.from('produits').select('*').order('categorie').order('nom'));
+  let rows = must(await sb.from('produits').select('*').order('categorie').order('nom'));
+  if (estBtsa2()) { const permis = new Set(must(await sb.rpc('mes_categories'))); rows = rows.filter((p) => permis.has(p.categorie)); }
   const mv = must(await sb.from('mouvements_stock').select('created_at,delta,motif,produits(nom,variete),profiles(prenom,nom)').order('created_at', { ascending: false }).limit(500));
   const adj = async (p, sign) => { const q = parseInt(prompt(`${sign > 0 ? 'Ajouter' : 'Retirer'} combien de ${libP(p)} ?`) || '0'); if (!q) return;
     const m = prompt('Motif (production, perte, vente directe…)', sign > 0 ? 'production' : 'perte'); if (m === null) return; const { error } = await sb.rpc('ajuster_stock', { p_produit: p.id, p_delta: sign * q, p_motif: m }); if (error) alert(error.message); else show(); };
   const cols = [
     { key: 'nom', label: 'Espèce' }, { key: 'variete', label: 'Variété', get: (p) => p.variete || '' }, { key: 'categorie', label: 'Catégorie', type: 'select' },
     { key: 'stock', label: 'Stock dispo', type: 'num', render: (p) => h('span', { class: p.stock <= 5 ? 'low' : '' }, p.stock) },
-    { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: visibleBox },
+    { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: peutEcrireProduits() ? visibleBox : undefined },
     { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => adj(p, 1) }, '+ Entrée'), h('button', { onclick: () => adj(p, -1) }, '− Sortie')) }];
   const mcols = [
     { key: 'd', label: 'Date', get: (m) => m.created_at, render: (m) => new Date(m.created_at).toLocaleString('fr-FR') },
@@ -421,7 +436,7 @@ async function clients(box) {
   };
   const cols = [
     { key: 'nom', label: 'Nom', get: (c) => `${c.prenom} ${c.nom}` }, { key: 'email', label: 'E-mail' }, { key: 'tel', label: 'Tél', get: (c) => c.tel || '' },
-    { key: 'age', label: 'Âge', get: (c) => c.age ?? '' }, { key: 'csp', label: 'CSP', get: (c) => c.csp || '' },
+    { key: 'rep', label: 'Réponses au questionnaire', get: (c) => repTexte(c) },
     { key: 'campagnes', label: 'Campagnes' }, { key: 'nb', label: 'Commandes', get: (c) => c.nb },
     estProf() && { key: 'act', label: '', sort: false, filter: false, render: (c) => h('button', { class: 'bad', onclick: () => effacer(c) }, 'Effacer') }].filter(Boolean);
   const sel = h('select', {}, h('option', { value: '' }, 'Toutes les campagnes'), ...annees.map((y) => h('option', { value: y }, 'Campagne ' + y + ' (sept. ' + (y - 1) + ' à août ' + y + ')')));
@@ -460,7 +475,7 @@ function dialogue(titre, contenu, actions) {
 }
 function editCompte(r, email) {
   const prenom = h('input', { value: r.prenom || '' }), nom = h('input', { value: r.nom || '' }), mail = h('input', { type: 'email', value: email || '' }),
-    role = h('select', { disabled: r.id === me.id || !estAdmin() }, h('option', { value: 'eleve', selected: r.role === 'eleve' }, 'Élève'), h('option', { value: 'prof', selected: r.role === 'prof' }, 'Professeur'), h('option', { value: 'admin', selected: r.role === 'admin' }, 'Administrateur')), msg = h('p', { class: 'err' });
+    role = h('select', { disabled: r.id === me.id || (!estAdmin() && !STUD.includes(r.role)) }, ROLES_CHOIX().map(([v, l]) => h('option', { value: v, selected: r.role === v }, l))), msg = h('p', { class: 'err' });
   dialogue(`Modifier ${r.prenom} ${r.nom}`, h('div', {}, h('label', {}, 'Prénom', prenom), h('label', {}, 'Nom', nom), h('label', {}, 'E-mail (identifiant de connexion)', mail), h('label', {}, 'Rôle', role), msg),
     (close) => h('button', { class: 'pri', onclick: async (e) => { e.target.disabled = true; msg.textContent = '';
       try { await gerer({ action: 'update', user_id: r.id, prenom: prenom.value, nom: nom.value, email: mail.value, role: role.value }); close(); show(); } catch (x) { msg.textContent = x.message; e.target.disabled = false; } } }, 'Enregistrer'));
@@ -479,8 +494,8 @@ async function supprCompte(r) {
 async function comptes(box, keep) {
   const rows = must(await sb.from('profiles').select('*').order('role').order('nom'));
   let emails = {}, emailErr = ''; try { emails = (await gerer({ action: 'list' })).emails || {}; } catch (x) { emailErr = 'E-mails indisponibles (fonction manage-user non déployée ?) : ' + x.message; }
-  const ta = h('textarea', { rows: 6, style: 'width:100%', placeholder: 'Un élève par ligne :\nprénom;nom;email\nLéa;Martin;lea.martin@exemple.fr' });
-  const role = h('select', {}, h('option', { value: 'eleve' }, 'Élèves'), h('option', { value: 'prof' }, 'Professeurs'), estAdmin() && h('option', { value: 'admin' }, 'Administrateurs'));
+  const ta = h('textarea', { rows: 6, style: 'width:100%', placeholder: 'Un compte par ligne (le rôle se choisit au-dessus) :\nprénom;nom;email\nLéa;Martin;lea.martin@exemple.fr' });
+  const role = h('select', {}, ROLES_CHOIX().map(([v, l]) => h('option', { value: v }, l)));
   const res = h('div', {}, ...(keep || []));
   const go = async () => {
     const users = ta.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [prenom, nom, email] = l.split(/[;,\t]/).map((x) => x.trim()); return { prenom, nom, email, role: role.value }; });
@@ -498,7 +513,7 @@ async function comptes(box, keep) {
     { key: 'nom', label: 'Nom', get: (r) => `${r.prenom || ''} ${r.nom || ''}`.trim() }, { key: 'email', label: 'E-mail', get: (r) => emails[r.id] || '' },
     { key: 'role', label: 'Rôle', type: 'select', get: (r) => ROLE[r.role] || r.role },
     { key: 'actif', label: 'Actif', type: 'select', get: (r) => (r.actif ? 'oui' : 'non'), render: (r) => h('input', { type: 'checkbox', checked: r.actif, disabled: r.id === me.id, onchange: async (e) => { const { error } = await sb.from('profiles').update({ actif: e.target.checked }).eq('id', r.id); if (error) alert(error.message); else r.actif = e.target.checked; } }) },
-    { key: 'act', label: '', sort: false, filter: false, render: (r) => (r.role !== 'eleve' && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
+    { key: 'act', label: '', sort: false, filter: false, render: (r) => (!STUD.includes(r.role) && !estAdmin() && r.id !== me.id ? h('span', { class: 'mut' }, 'réservé à l\'admin') : h('span', {}, h('button', { onclick: () => editCompte(r, emails[r.id]) }, 'Modifier'), h('button', { onclick: () => mdpCompte(r) }, 'Mot de passe'), r.id !== me.id && h('button', { class: 'bad', onclick: () => supprCompte(r) }, 'Supprimer'))) }];
   box.replaceChildren(h('div', { class: 'panel' }, h('h2', {}, 'Créer des comptes en lot'), h('div', { class: 'bar' }, role), ta, h('div', { class: 'bar' }, h('button', { class: 'pri', onclick: go }, 'Créer les comptes')), res),
     emailErr && h('p', { class: 'err' }, emailErr), dataTable('comptes', cols, rows));
 }
@@ -514,7 +529,7 @@ async function sauvegarde() {
   dl('mouvements_stock', mv.map((r) => ({ date: r.created_at, produit: r.produits ? libP(r.produits) : '', delta: r.delta, motif: r.motif, par: r.profiles ? `${r.profiles.prenom} ${r.profiles.nom}` : 'client (web)' })));
   const pr = must(await sb.from('produits').select('nom,variete,categorie,prix,stock,actif'));
   dl('produits', pr.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, prix: p.prix, stock: p.stock, visible: p.actif ? 'oui' : 'non' })));
-  dl('clients', must(await sb.from('clients').select('prenom,nom,email,tel,age,csp,created_at')));
+  dl('clients', must(await sb.from('clients').select('prenom,nom,email,tel,age,csp,reponses,created_at')).map((c) => ({ ...c, reponses: repTexte(c) })));
   dl('suivi_eleves', must(await sb.from('vue_suivi_eleves').select('*')));
   fichiers.push({ name: 'LISEZMOI.txt', text: `Sauvegarde Plants du lycée du ${jour}\r\n\r\nChaque fichier .csv s'ouvre avec Excel ou LibreOffice (séparateur point-virgule, encodage UTF-8).\r\nFichiers : ${fichiers.map((f) => f.name).join(', ')}.\r\nContient des données personnelles (clients) : à conserver en lieu sûr et à ne pas diffuser.\r\n` });
   downloadBlob(`sauvegarde_plants_${jour}.zip`, zipBlob(fichiers));
@@ -608,4 +623,73 @@ async function journalView(box) {
     h('p', { class: 'mut' }, 'Journal d\u2019activité : qui a fait quoi, et quand (prix, produits, canaux, catégories, retraits, commandes, comptes, fin de campagne, sauvegardes). Non modifiable. Les ' + rows.length + ' dernières actions sont affichées. Les mouvements de stock et les ventes de caisse ont leur propre historique (onglets Stock et Ventes caisse).'),
     h('div', { class: 'bar' }, h('button', { onclick: () => download('journal.csv', toCSV(rows.map((r) => ({ date: r.created_at, qui: r.acteur, action: r.action, concerne: r.objet, detail: r.detail })))) }, 'Exporter CSV')),
     dataTable('journal', cols, rows, {}));
+}
+
+// ---------- rôles, questionnaire, ventes des BTSA 2 ----------
+const ROLES_CHOIX = () => [['btsa1', 'BTSA 1'], ['btsa2', 'BTSA 2'], ['bachelor', 'Bachelor'], ['prof', 'Professeur'], ['admin', 'Administrateur']].filter(([v]) => estAdmin() || STUD.includes(v) || (v === 'prof' && estProf()));
+const repTexte = (c) => { const e = Object.entries(c.reponses || {}); if (e.length) return e.map(([k, v]) => `${k} : ${v}`).join(' · '); return [c.age ? 'Âge : ' + c.age : '', c.csp ? 'CSP : ' + c.csp : ''].filter(Boolean).join(' · '); };
+
+// attribution des catégories aux BTSA 2 (Bachelor, professeurs, administrateurs)
+async function attribBloc(cats) {
+  const bt = must(await sb.from('profiles').select('id,prenom,nom,actif').eq('role', 'btsa2').order('nom'));
+  const pc = must(await sb.from('profil_categories').select('profile_id,categorie'));
+  const a = new Set(pc.map((x) => x.profile_id + '|' + x.categorie));
+  const ligne = (b) => h('tr', {}, h('td', {}, `${b.prenom || ''} ${b.nom || ''}`.trim() + (b.actif ? '' : ' (désactivé)')),
+    h('td', {}, cats.map((c) => h('label', { style: 'display:inline-flex;flex-direction:row;gap:4px;align-items:center;margin-right:14px' },
+      h('input', { type: 'checkbox', checked: a.has(b.id + '|' + c.nom), onchange: async (e) => {
+        const r = e.target.checked ? await sb.from('profil_categories').insert({ profile_id: b.id, categorie: c.nom }) : await sb.from('profil_categories').delete().eq('profile_id', b.id).eq('categorie', c.nom);
+        if (r.error) { e.target.checked = !e.target.checked; notif(r.error.message); return; }
+        noter(e.target.checked ? 'Catégorie attribuée à un BTSA 2' : 'Catégorie retirée à un BTSA 2', `${b.prenom} ${b.nom}`, c.nom); notif('Enregistré'); } }), `${c.icone || ''} ${c.nom}`))));
+  return h('details', { class: 'panel' }, h('summary', {}, h('b', {}, 'Catégories attribuées aux BTSA 2')),
+    h('p', { class: 'mut' }, 'Un BTSA 2 ne voit, ne crée et ne modifie que les produits des catégories cochées ici, et ne voit que les ventes de ces produits.'),
+    bt.length ? h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, h('th', {}, 'BTSA 2'), h('th', {}, 'Catégories')), bt.map(ligne))) : h('p', { class: 'mut' }, 'Aucun compte BTSA 2 pour le moment (onglet Comptes, rôle « BTSA 2 »).'));
+}
+
+// mes ventes (BTSA 2) : plants produits / vendus et chiffre d'affaires de ses catégories
+async function mesVentesView(box) {
+  const maintenant = new Date(), cur = maintenant.getFullYear() + (maintenant.getMonth() >= 8 ? 1 : 0);
+  const sel = h('select', { 'aria-label': 'Campagne', onchange: () => charge() }, [cur, cur - 1, cur - 2].map((y) => h('option', { value: y }, 'Campagne ' + y)));
+  const out = h('div');
+  const charge = async () => {
+    const data = must(await sb.rpc('mes_ventes', { p_annee: +sel.value }));
+    const m = {}; for (const r of data) { const k = [r.espece, r.variete, r.categorie].join('|'); const o = (m[k] ||= { espece: r.espece, variete: r.variete || '', categorie: r.categorie, produits: 0, vendus: 0, ca: 0 });
+      if (r.genre === 'produite') o.produits += Number(r.qte); else { o.vendus += Number(r.qte); o.ca += Number(r.ca); } }
+    const rows = Object.values(m).filter((o) => o.produits || o.vendus).map((o) => ({ ...o, ca: Math.round(o.ca * 100) / 100 }));
+    const canaux = {}; for (const r of data) if (r.genre === 'vendue') { const c = r.canal || '(sans canal)'; (canaux[c] ||= { canal: c, vendus: 0, ca: 0 }); canaux[c].vendus += Number(r.qte); canaux[c].ca += Number(r.ca); }
+    const eur = (x) => x.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+    const tot = rows.reduce((t, o) => ({ v: t.v + o.vendus, ca: t.ca + o.ca }), { v: 0, ca: 0 });
+    out.replaceChildren(h('p', {}, h('b', {}, `${tot.v} plant(s) vendu(s) — ${eur(tot.ca)}`), ' (ventes de vos catégories uniquement)'),
+      dataTable('mesventes', [{ key: 'espece', label: 'Espèce' }, { key: 'variete', label: 'Variété' }, { key: 'categorie', label: 'Catégorie', type: 'select' },
+        { key: 'produits', label: 'Plants produits', type: 'num' }, { key: 'vendus', label: 'Plants vendus', type: 'num' }, { key: 'ca', label: 'CA réalisé', type: 'num', render: (o) => eur(o.ca) }], rows),
+      h('h2', {}, 'Par débouché'), dataTable('mesventes_canaux', [{ key: 'canal', label: 'Débouché' }, { key: 'vendus', label: 'Plants vendus', type: 'num' }, { key: 'ca', label: 'CA réalisé', type: 'num', render: (o) => eur(o.ca) }], Object.values(canaux)));
+  };
+  box.replaceChildren(h('div', { class: 'bar' }, sel), out); await charge();
+}
+
+// questionnaire du site : questions libres (texte, nombre, choix), obligatoires ou non ; géré par Bachelor, professeurs, administrateurs
+async function questionnaireView(box) {
+  const qs = must(await sb.from('questions').select('*').order('ordre').order('libelle'));
+  const TYPES = [['texte', 'Texte libre'], ['nombre', 'Nombre (ex. âge)'], ['choix', 'Choix dans une liste']];
+  const renum = async (liste) => { for (let i = 0; i < liste.length; i++) if (liste[i].ordre !== i + 1) { const { error } = await sb.from('questions').update({ ordre: i + 1 }).eq('id', liste[i].id); if (error) throw error; } };
+  const bouger = async (i, d) => { const l = [...qs]; const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; try { await renum(l); noter('Questionnaire : question déplacée', l[j].libelle); show(); } catch (x) { notif(x.message); } };
+  const carte = (q, i) => {
+    const lib = h('input', { value: q.libelle, maxlength: 120, 'aria-label': 'Question' }), typ = h('select', { 'aria-label': 'Type de réponse' }, TYPES.map(([v, l]) => h('option', { value: v, selected: q.type === v }, l)));
+    const opt = h('textarea', { rows: 4, 'aria-label': 'Choix possibles' }, q.options || ''), ob = h('input', { type: 'checkbox', checked: q.obligatoire }), ac = h('input', { type: 'checkbox', checked: q.actif });
+    const lopt = h('label', {}, '', opt), maj = () => { lopt.firstChild.textContent = typ.value === 'choix' ? 'Réponses possibles (une par ligne)' : 'Tranches pour le tableur (une par ligne, ex. 18-29 ; facultatif)'; lopt.hidden = typ.value === 'texte'; }; typ.onchange = maj; maj();
+    return h('div', { class: 'panel' }, h('div', { class: 'cols' }, h('label', {}, 'Question', lib), h('label', {}, 'Type de réponse', typ), lopt),
+      h('div', { class: 'bar' }, h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ob, 'Obligatoire'), h('label', { style: 'flex-direction:row;gap:6px;align-items:center' }, ac, 'Affichée sur le site'),
+        h('button', { class: 'pri', onclick: async () => { if (lib.value.trim().length < 2) return notif('Question trop courte');
+          const { error } = await sb.from('questions').update({ libelle: lib.value.trim(), type: typ.value, options: typ.value === 'texte' ? '' : opt.value.trim(), obligatoire: ob.checked, actif: ac.checked }).eq('id', q.id);
+          if (error) return notif(error.message); noter('Questionnaire : question modifiée', lib.value.trim(), `${typ.value}${ob.checked ? ', obligatoire' : ''}${ac.checked ? '' : ', masquée'}`); notif('Question enregistrée'); show(); } }, 'Enregistrer'),
+        h('button', { onclick: () => bouger(i, -1), disabled: i === 0, 'aria-label': 'Monter' }, '↑'), h('button', { onclick: () => bouger(i, 1), disabled: i === qs.length - 1, 'aria-label': 'Descendre' }, '↓'),
+        h('button', { class: 'bad', onclick: async () => { if (!confirm(`Supprimer la question « ${q.libelle} » ? Les réponses déjà données restent enregistrées.`)) return;
+          const { error } = await sb.from('questions').delete().eq('id', q.id); if (error) return notif(error.message); noter('Questionnaire : question supprimée', q.libelle); show(); } }, 'Supprimer')));
+  };
+  const nl = h('input', { name: 'libelle', required: true, maxlength: 120, placeholder: 'ex. Comment avez-vous connu la vente ?' }), nt = h('select', {}, TYPES.map(([v, l]) => h('option', { value: v }, l))), no = h('textarea', { rows: 3, placeholder: 'Une réponse possible par ligne (type « choix »)' });
+  const add = h('form', { class: 'panel', onsubmit: async (e) => { e.preventDefault();
+    const { error } = await sb.from('questions').insert({ libelle: nl.value.trim(), type: nt.value, options: nt.value === 'texte' ? '' : no.value.trim(), ordre: qs.length + 1 });
+    if (error) return notif(error.message); noter('Questionnaire : question ajoutée', nl.value.trim()); show(); } },
+    h('h2', { style: 'margin-top:0' }, 'Nouvelle question'), h('div', { class: 'cols' }, h('label', {}, 'Question', nl), h('label', {}, 'Type de réponse', nt), h('label', {}, 'Choix / tranches', no)), h('button', { class: 'pri' }, 'Ajouter la question'));
+  box.replaceChildren(h('p', { class: 'mut' }, 'Ces questions s\u2019affichent dans le panier de la boutique, sous les coordonnées du client. Les réponses restent liées à la commande ; le Google Sheet ne reçoit que des résultats anonymes (nombre de réponses par choix ou par tranche, onglet « Questionnaire »). Pensez à vérifier le texte de consentement (mentions légales) si vous ajoutez des questions sensibles.'),
+    qs.map(carte), add);
 }
