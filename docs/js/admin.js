@@ -480,10 +480,12 @@ async function suivi(box) {
 
 // ---------- COMPTES (profs) ----------
 async function gerer(body) {
+  let qui = body.user_id || '';   // nom lisible du compte concerné, pris avant l'action (le compte peut être supprimé ensuite)
+  if (body.user_id) { try { const c = (await sb.from('profiles').select('prenom,nom,role').eq('id', body.user_id).maybeSingle()).data; if (c) qui = `${c.prenom || ''} ${c.nom || ''} (${ROLE[c.role] || c.role})`.trim(); } catch {} }
   const { data, error } = await sb.functions.invoke('manage-user', { body });
   if (error) { let m = error.message; try { const j = await error.context.json(); if (j.error) m = j.error; } catch {} throw new Error(m); }
   if (data?.error) throw new Error(data.error);
-  const J = { update: ['Compte modifié', body.email || body.user_id, `${body.prenom || ''} ${body.nom || ''}, rôle ${body.role || ''}`], reset_password: ['Mot de passe réinitialisé', body.user_id], delete: ['Compte supprimé ou archivé', body.user_id], purge_eleves: ['Comptes élèves supprimés', '', `${data?.supprimes ?? '?'} supprimé(s), ${data?.archives ?? '?'} anonymisé(s)`] }[body.action];
+  const J = { update: ['Compte modifié', qui, `${body.prenom || ''} ${body.nom || ''}, rôle ${body.role || ''}`], reset_password: ['Mot de passe réinitialisé', qui], delete: ['Compte supprimé ou archivé', qui], purge_eleves: ['Comptes élèves supprimés', '', `${data?.supprimes ?? '?'} supprimé(s), ${data?.archives ?? '?'} anonymisé(s)`] }[body.action];
   if (J) noter(J[0], J[1] || '', J[2] || '');
   return data;
 }
@@ -500,10 +502,15 @@ function editCompte(r, email) {
       try { await gerer({ action: 'update', user_id: r.id, prenom: prenom.value, nom: nom.value, email: mail.value, role: role.value }); close(); show(); } catch (x) { msg.textContent = x.message; e.target.disabled = false; } } }, 'Enregistrer'));
 }
 function mdpCompte(r) {
-  const pw = h('input', { type: 'text', placeholder: 'Laisser vide pour en générer un', autocomplete: 'off' }), res = h('div');
-  dialogue(`Nouveau mot de passe — ${r.prenom} ${r.nom}`, h('div', {}, h('p', { class: 'mut' }, 'L\'ancien mot de passe sera remplacé immédiatement. Le nouveau ne sera affiché qu\'une fois.'), h('label', {}, 'Nouveau mot de passe (8 caractères minimum)', pw), res),
-    () => h('button', { class: 'pri', onclick: async (e) => { e.target.disabled = true; res.replaceChildren();
-      try { const d = await gerer({ action: 'reset_password', user_id: r.id, password: pw.value }); res.replaceChildren(h('p', { class: 'ok' }, 'Mot de passe modifié. À communiquer maintenant :'), h('p', { class: 'big', style: 'font-family:monospace;user-select:all' }, d.password)); }
+  const pw = h('input', { type: 'password', placeholder: 'Laisser vide pour en générer un automatiquement', autocomplete: 'new-password' }), pw2 = h('input', { type: 'password', placeholder: 'Retapez le mot de passe', autocomplete: 'new-password' }), res = h('div');
+  dialogue(`Nouveau mot de passe — ${r.prenom} ${r.nom}`, h('div', {}, h('p', { class: 'mut' }, 'L\'ancien mot de passe sera remplacé immédiatement. Si vous en choisissez un, il n\'est pas réaffiché ; si vous laissez vide, le site en génère un et l\'affiche une seule fois.'),
+      h('label', {}, 'Nouveau mot de passe (8 caractères minimum)', pw), h('label', {}, 'Confirmer le mot de passe', pw2), res),
+    () => h('button', { class: 'pri', onclick: async (e) => { res.replaceChildren();
+      if ((pw.value || pw2.value) && pw.value !== pw2.value) { res.replaceChildren(h('p', { class: 'err', role: 'alert' }, 'Les deux mots de passe ne sont pas identiques.')); return; }
+      if (pw.value && pw.value.length < 8) { res.replaceChildren(h('p', { class: 'err', role: 'alert' }, 'Mot de passe trop court (8 caractères minimum).')); return; }
+      e.target.disabled = true; const choisi = !!pw.value;
+      try { const d = await gerer({ action: 'reset_password', user_id: r.id, password: pw.value }); pw.value = pw2.value = '';
+        res.replaceChildren(choisi ? h('p', { class: 'ok' }, 'Mot de passe modifié. Il n\'est pas affiché : communiquez-le à la personne.') : h('div', {}, h('p', { class: 'ok' }, 'Mot de passe généré. À communiquer maintenant (affiché une seule fois) :'), h('p', { class: 'big', style: 'font-family:monospace;user-select:all' }, d.password))); }
       catch (x) { res.replaceChildren(h('p', { class: 'err' }, x.message)); e.target.disabled = false; } } }, 'Changer le mot de passe'));
 }
 async function supprCompte(r) {
