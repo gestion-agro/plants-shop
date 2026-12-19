@@ -42,6 +42,7 @@ function loginView() {
   app.replaceChildren(f);
 }
 
+let dernierOnglet = null;
 async function show() {
   const body = h('div');
   const { data: pend } = await sb.from('commandes').select('id').eq('prepare_par', me.id).is('prepare_fin', null).eq('statut', 'validee').limit(1);
@@ -57,10 +58,13 @@ async function show() {
   if (!tabs.some((t) => t[0] === tab)) tab = tabs[0][0];
   const TEL = estAdmin() ? tabs.map((t) => t[0]) : estBtsa2() ? ['produits', 'stock', 'mesventes'] : ['commandes', 'stock', 'creneaux'];   // l'administrateur a tous les onglets sur téléphone   // onglets gardés sur téléphone ; les autres : ordinateur uniquement
   if (matchMedia('(max-width:700px)').matches && !TEL.includes(tab)) tab = tabs[0][0];
+  // après une action (ajout, modification…), la page se recharge : on garde les volets ouverts et la position, sauf si on change d'onglet
+  const mem = tab === dernierOnglet ? { ouverts: [...app.querySelectorAll('details[open] > summary')].map((x) => x.textContent), y: window.scrollY } : null; dernierOnglet = tab;
+  const restaurer = () => { if (!mem) return; app.querySelectorAll('details > summary').forEach((x) => { if (mem.ouverts.includes(x.textContent)) x.parentElement.open = true; }); window.scrollTo(0, mem.y); };
   app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: (tab === k ? 'on' : '') + (TEL.includes(k) ? '' : ' pc'), onclick: () => { tab = k; show(); } }, l))),
     !estAdmin() && h('p', { class: 'mut phone-note' }, 'Produits, clients, comptes, canaux, caisse, structure et fin de campagne sont disponibles sur ordinateur.'), body);
   body.replaceChildren(h('p', { class: 'mut', role: 'status' }, 'Chargement…'));
-  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne, journal: journalView, questionnaire: questionnaireView, mesventes: mesVentesView })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
+  ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne, journal: journalView, questionnaire: questionnaireView, mesventes: mesVentesView })[tab](body).then(restaurer).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
 }
 const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
 
