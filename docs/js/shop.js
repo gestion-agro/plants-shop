@@ -108,10 +108,10 @@ function openCart() {
   const msg = h('p', { class: 'err', role: 'alert' });
   const questionsBloc = () => h('div', { class: 'cols' }, QUESTIONS.map((q) => { const nom = 'q_' + q.id, lib = q.libelle + (q.obligatoire ? '' : ' (facultatif)');
     if (q.type === 'choix') return h('label', {}, lib, h('select', { name: nom, required: q.obligatoire }, h('option', { value: '' }, '—'), (q.options || '').split('\n').map((x) => x.trim()).filter(Boolean).map((x) => h('option', { value: x }, x))));
-    return h('label', {}, lib, h('input', { name: nom, required: q.obligatoire, maxlength: 200, ...(q.type === 'nombre' ? { type: 'number', min: 0, max: 999 } : {}) })); }));
+    return h('label', {}, lib, h('input', { name: nom, required: q.obligatoire, maxlength: 300, ...(q.type === 'nombre' ? { type: 'number', min: 0, max: 999 } : {}) })); }));
   const sel = h('select', { name: 'creneau', required: true }, h('option', { value: '' }, '— choisir —'),
     creneaux.map((c) => h('option', { value: c.id }, `${c.canaux?.nom ?? 'Retrait'}${c.libelle ? ' – ' + c.libelle : ''} — ${quand(c)}`)));
-  const I = (label, name, attrs = {}) => h('label', {}, label, h('input', { name, ...attrs }));
+  const I = (label, name, attrs = {}) => h('label', {}, label, h('input', { name, maxlength: name === 'email' ? 254 : name === 'tel' ? 30 : 80, ...attrs }));
   const submit = h('button', { class: 'pri', type: 'submit' }, 'Valider la réservation');
   f.append(h('h3', {}, 'Mon panier'),
     h('table', {}, lines.map(([p, q]) => h('tr', {}, h('td', {}, p.nom + (p.variete ? ' ' + p.variete : '')),
