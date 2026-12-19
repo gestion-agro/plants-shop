@@ -210,3 +210,6 @@ footer{border-top:1px solid var(--bd);margin-top:20px}
   .fold label:has(>input[type=checkbox]){flex-direction:row;align-items:center;gap:12px}
   .fold input[type=checkbox],.rc-vis input[type=checkbox]{width:26px;height:26px;min-height:0;flex:none;margin:0;accent-color:var(--ac)}
 }
+
+/* Textes très longs (saisis par les clients) : ils passent à la ligne au lieu d'élargir la page */
+.dt td,.dt th,.panel td{overflow-wrap:anywhere;word-break:break-word}.dt td{max-width:360px}
