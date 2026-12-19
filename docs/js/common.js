@@ -103,7 +103,9 @@ function tablesMobiles(root = document) {
     if (t.classList.contains('dt') && !t.previousElementSibling?.classList.contains('ftoggle')) t.before(h('button', { type: 'button', class: 'ftoggle', 'aria-expanded': 'false', onclick: (e) => { const o = t.classList.toggle('show-f'); e.currentTarget.setAttribute('aria-expanded', o); } }, '🔍 Filtres et tri'));
     t.querySelectorAll('tr').forEach((tr) => { if (tr === hr) return; [...tr.children].forEach((td, i) => { if (td.tagName === 'TD' && td.dataset.l === undefined) td.dataset.l = lab[i] ?? ''; }); });
   });
-  document.querySelector('.tabs button.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  // centre l'onglet actif dans la barre d'onglets (défilement horizontal de la barre seulement : la page ne doit jamais bouger)
+  const on = document.querySelector('.tabs button.on'), bar = on?.parentElement;
+  if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft += on.getBoundingClientRect().left - bar.getBoundingClientRect().left - (bar.clientWidth - on.offsetWidth) / 2;
 }
 { let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { a11yFix(); tablesMobiles(); }, 80); }).observe(document.documentElement, { childList: true, subtree: true }); }
 
@@ -137,7 +139,8 @@ function autoLogout({ minutes = 30, warn = 60, onLogout, busy } = {}) {
 
 // Message d'erreur lisible pour un appel de fonction Edge (au lieu de « non-2xx status code »)
 async function fnError(error) {
-  try { const r = error.context; if (r && typeof r.json === 'function') { const j = await r.clone().json(); if (j && (j.error || j.message)) return `${j.error || j.message} (code ${r.status})`; return `Erreur ${r.status}`; } } catch {}
+  try { const r = error.context; if (r && typeof r.json === 'function') { const j = await r.clone().json(); if (j && (j.error || j.message)) { let d = ''; if (j.detail) { try { const x = JSON.parse(j.detail); d = x.message || x.error || ''; } catch { d = String(j.detail); } d = String(d).slice(0, 300); }
+      return `${j.error || j.message}${d ? ' — ' + d : ''} (code ${r.status})`; } return `Erreur ${r.status}`; } } catch {}
   return error.message || String(error);
 }
 
