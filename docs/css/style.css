@@ -200,3 +200,6 @@ footer{border-top:1px solid var(--bd);margin-top:20px}
   .fold button[type=submit],.fold form>button,.fold .panel button{width:100%;min-height:52px;font-size:1.05rem}
   .rc-vis{display:flex;flex-direction:row;align-items:center;gap:12px;font-size:1.02rem;padding:6px 0}.rc-vis input{width:26px;height:26px;min-height:0}
 }
+
+/* Téléphone : un champ dont le texte fait moins de 16 px fait zoomer la page à la saisie (iPhone). On les passe à 16 px ; le zoom au pincement reste possible. */
+@media(max-width:900px){input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),select,textarea,.dt th input,.dt th select{font-size:16px!important}}
