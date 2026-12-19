@@ -2,7 +2,7 @@
 const CATEGORIES = ['maraîcher', 'fleurs', 'aromatiques'];
 const COLS = [['espece', 28], ['categorie', 22], ['secteur', 22], ['variete', 26], ['prix', 12], ['stock', 12], ['description', 60], ['lien_photo', 40]];
 
-async function buildTemplate(password, rows = []) {
+async function buildTemplate(password, rows = [], secteurs = []) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Produits');
   ws.columns = COLS.map(([header, width]) => ({ header, key: header, width }));
@@ -17,6 +17,10 @@ async function buildTemplate(password, rows = []) {
   const li = wb.addWorksheet('Listes', { state: 'hidden' });
   (CATEGORIES.length ? CATEGORIES : ['maraîcher']).forEach((c, i) => { li.getCell(i + 1, 1).value = c; });
   dv('B', { type: 'list', allowBlank: true, formulae: ['Listes!$A$1:$A$' + Math.max(CATEGORIES.length, 1)], showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Catégorie', error: 'Choisissez une catégorie dans la liste.' });
+  // liste des secteurs existants sur le site (colonne B de l'onglet masqué) ; un autre nom reste possible après avertissement : l'import le crée
+  const noms = [...new Set(secteurs.map((x) => String(x).trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'fr', { numeric: true }));
+  noms.forEach((n, i) => { li.getCell(i + 1, 2).value = n; });
+  if (noms.length) dv('C', { type: 'list', allowBlank: true, formulae: ['Listes!$B$1:$B$' + noms.length], showErrorMessage: true, errorStyle: 'warning', errorTitle: 'Secteur', error: 'Ce secteur n\'existe pas encore sur le site : il sera créé à l\'import. Continuer ?' });
   dv('E', { type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, errorTitle: 'Prix', error: 'Nombre positif (ex. 2,50).' });
   dv('F', { type: 'whole', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, errorTitle: 'Stock', error: 'Nombre entier positif.' });
   rows.forEach((r, i) => COLS.forEach(([k], c) => { if (r[k] !== undefined && r[k] !== '') ws.getCell(i + 2, c + 1).value = r[k]; }));
