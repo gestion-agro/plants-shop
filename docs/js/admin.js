@@ -327,17 +327,48 @@ async function produitsView(box) {
       h('label', {}, 'ou lien de photo (URL)', h('input', { name: 'image_url', type: 'url' })),
       h('label', { style: 'grid-column:1/-1' }, 'Description (Entrée = nouvelle ligne)', h('textarea', { name: 'description', rows: 4 }))), h('button', { class: 'pri' }, 'Ajouter'));
   const imp = h('input', { type: 'file', accept: '.xlsx,.csv', hidden: true, onchange: async (e) => {
-    const file = e.target.files[0]; if (!file) return;
+    const file = e.target.files[0]; if (!file) return; e.target.value = '';
     let list; try { list = /\.xlsx$/i.test(file.name) ? await readXlsxRows(await file.arrayBuffer()) : parseCSV(await file.text()); } catch (x) { return alert('Fichier illisible : ' + x.message); }
-    let n = 0;
-    for (const r of list) { const esp = r.espece || r.nom; if (!esp) continue;
-      const cat = CATEGORIES.find((c) => c.toLowerCase() === String(r.categorie || '').trim().toLowerCase()) || null;
-      if (!cat) { alert(`Ligne "${esp}" ignorée : catégorie invalide (${r.categorie || 'vide'}).`); continue; }
-      const prix = parseFloat(String(r.prix || '0').replace(',', '.'));
-      const ins = await sb.from('produits').insert({ nom: esp, categorie: cat, variete: r.variete || null, description: r.description || null, image_url: /^https?:\/\//i.test(r.photo || '') ? r.photo : null, prix: isNaN(prix) ? 0 : prix }).select().single();
-      if (ins.error) { alert(`Ligne "${esp}" : ${ins.error.message}`); continue; }
-      const st = parseInt(r.stock || '0'); if (st > 0) await sb.rpc('ajuster_stock', { p_produit: ins.data.id, p_delta: st, p_motif: 'import fichier' }); n++; }
-    noter('Import de produits', file.name, n + ' produit(s) importé(s)'); alert(n + ' produit(s) importé(s)'); show(); } });
+    // fenêtre de suivi : on voit ce que fait l'import, étape par étape
+    const dlg = h('dialog', { style: 'width:min(560px,92vw)' }), etape = h('p', { role: 'status', style: 'font-weight:600' }), bar = h('progress', { max: 1, value: 0, style: 'width:100%' }), rapport = h('div'), fin = h('div', { class: 'bar' });
+    dlg.addEventListener('cancel', (ev) => ev.preventDefault());
+    dlg.append(h('h2', { style: 'margin-top:0' }, 'Import des produits'), h('p', { class: 'mut' }, file.name + ' — ne fermez pas la page pendant l\'import.'), etape, bar, rapport, fin); document.body.append(dlg); dlg.showModal();
+    const prog = (txt, a, b) => { etape.textContent = txt + (b ? ` : ${a} / ${b}` : ''); bar.value = b ? a / b : 0; };
+    const nz = (x) => String(x || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const erreurs = [], items = [], creesSecteurs = [];
+    try {
+      prog('Vérification du fichier', 0, 0);
+      list.forEach((r, i) => { const ligne = i + 2, esp = r.espece || r.nom; if (!esp) { erreurs.push(`Ligne ${ligne} : espèce manquante`); return; }
+        const cat = CATEGORIES.find((c) => nz(c) === nz(r.categorie)); if (!cat) { erreurs.push(`Ligne ${ligne} (${esp}) : catégorie invalide « ${r.categorie || 'vide'} »`); return; }
+        const prix = parseFloat(String(r.prix || '0').replace(',', '.')); if (isNaN(prix) || prix < 0) { erreurs.push(`Ligne ${ligne} (${esp}) : prix invalide « ${r.prix} »`); return; }
+        items.push({ ligne, esp, cat, sect: String(r.secteur || '').trim(), variete: r.variete || null, description: r.description || null, prix, stock: Math.max(0, parseInt(r.stock || '0') || 0), image: [r.lien_photo, r.photo].find((u) => /^https?:\/\//i.test(u || '')) || null }); });
+      // secteurs : on réutilise ceux qui existent, on crée les autres
+      const noms = [...new Map(items.filter((x) => x.sect).map((x) => [nz(x.cat) + '|' + nz(x.sect), x])).values()];
+      for (const [k, x] of noms.entries()) { prog('Secteurs', k, noms.length);
+        let s = SECT.find((q) => nz(q.categorie) === nz(x.cat) && nz(q.nom) === nz(x.sect));
+        if (!s) { const r = await sb.from('secteurs').insert({ categorie: x.cat, nom: x.sect }).select().single(); if (r.error) { erreurs.push(`Secteur « ${x.sect} » (${x.cat}) non créé : ${r.error.message}`); continue; } s = r.data; SECT.push(s); creesSecteurs.push(`${x.cat} › ${x.sect}`); }
+      }
+      const secteurId = (x) => x.sect ? SECT.find((q) => nz(q.categorie) === nz(x.cat) && nz(q.nom) === nz(x.sect))?.id || null : null;
+      // produits : par paquets de 25, puis un par un si un paquet est refusé pour isoler la ligne fautive
+      const faits = []; const ligneBD = (x) => ({ nom: x.esp, categorie: x.cat, secteur_id: secteurId(x), variete: x.variete, description: x.description, image_url: x.image, prix: x.prix });
+      for (let a = 0; a < items.length; a += 25) { prog('Ajout des produits', a, items.length);
+        const lot = items.slice(a, a + 25), r = await sb.from('produits').insert(lot.map(ligneBD)).select('id');
+        if (!r.error && r.data.length === lot.length) { r.data.forEach((d, k) => faits.push({ id: d.id, stock: lot[k].stock })); continue; }
+        if (!r.error) { erreurs.push(`Paquet de lignes ${lot[0].ligne}–${lot[lot.length - 1].ligne} : résultat incomplet, vérifiez la liste.`); continue; }
+        for (const x of lot) { const r1 = await sb.from('produits').insert(ligneBD(x)).select('id').single(); if (r1.error) erreurs.push(`Ligne ${x.ligne} (${x.esp}) : ${r1.error.message}`); else faits.push({ id: r1.data.id, stock: x.stock }); } }
+      prog('Ajout des produits', items.length, items.length);
+      // stocks initiaux
+      const avecStock = faits.filter((f) => f.stock > 0);
+      for (let a = 0; a < avecStock.length; a += 8) { prog('Stocks initiaux', a, avecStock.length);
+        const res = await Promise.all(avecStock.slice(a, a + 8).map((f) => sb.rpc('ajuster_stock', { p_produit: f.id, p_delta: f.stock, p_motif: 'import fichier' })));
+        res.forEach((r) => { if (r.error) erreurs.push('Stock initial non enregistré : ' + r.error.message); }); }
+      prog('Terminé', 1, 1); bar.value = 1;
+      noter('Import de produits', file.name, `${faits.length} produit(s) importé(s)${creesSecteurs.length ? ', ' + creesSecteurs.length + ' secteur(s) créé(s)' : ''}${erreurs.length ? ', ' + erreurs.length + ' erreur(s)' : ''}`);
+      etape.textContent = `Terminé : ${faits.length} produit(s) importé(s) sur ${list.length} ligne(s).`;
+    } catch (x) { etape.textContent = 'Import interrompu : ' + x.message; etape.className = 'err'; }
+    rapport.append(...[creesSecteurs.length && h('p', {}, 'Secteurs créés : ' + creesSecteurs.join(', ') + ' (vérifiez qu\'il n\'y a pas de faute de frappe).'),
+      erreurs.length ? h('div', {}, h('p', { class: 'err' }, `${erreurs.length} ligne(s) non importée(s) :`), h('ul', { style: 'max-height:220px;overflow:auto' }, erreurs.map((t) => h('li', {}, t)))) : h('p', { class: 'ok' }, 'Aucune erreur.')].filter(Boolean));
+    fin.append(h('button', { class: 'pri', onclick: () => { dlg.close(); dlg.remove(); show(); } }, 'Fermer')); } });
   const modele = async () => { const buf = await buildTemplate(C.CODE_MODELE || 'plants'); download('modele_produits.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
   const photoBtn = (p) => { const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => { const file = e.target.files[0]; if (!file) return;
     try { const url = await uploadPhoto(file); const { error } = await sb.from('produits').update({ image_url: url }).eq('id', p.id); if (error) throw error; show(); } catch (x) { alert('Photo : ' + x.message); } } });
@@ -381,7 +412,7 @@ async function produitsView(box) {
   box.replaceChildren(ecriture ? h('details', { class: 'panel' }, h('summary', {}, h('b', {}, '+ Nouveau produit')), f) : h('p', { class: 'mut' }, 'Catalogue en lecture seule : les produits sont créés et modifiés par les Bachelor et les professeurs (BTSA 2 pour leurs catégories).'),
     estCatalogue() ? catPanel : '', attribPanel,
     h('div', { class: 'bar' }, ...(estCatalogue() ? [h('button', { onclick: modele }, 'Télécharger le modèle Excel'), h('button', { onclick: () => imp.click() }, 'Importer (Excel ou CSV)'), imp] : []),
-      h('button', { onclick: () => download('produits.csv', toCSV(rows.map((p) => ({ espece: p.nom, variete: p.variete, categorie: p.categorie, prix: p.prix, stock: p.stock, description: p.description, photo: p.image_url, visible: p.actif ? 'oui' : 'non' })))) }, 'Exporter CSV')),
+      h('button', { onclick: () => download('produits.csv', toCSV(rows.map((p) => ({ espece: p.nom, categorie: p.categorie, secteur: nomSecteur(p.secteur_id), variete: p.variete, prix: p.prix, stock: p.stock, description: p.description, lien_photo: p.image_url, visible: p.actif ? 'oui' : 'non' })))) }, 'Exporter CSV')),
     dataTable('produits', colsF, rows, { actif: 'oui' }));
 }
 
