@@ -203,3 +203,10 @@ footer{border-top:1px solid var(--bd);margin-top:20px}
 
 /* Téléphone : un champ dont le texte fait moins de 16 px fait zoomer la page à la saisie (iPhone). On les passe à 16 px ; le zoom au pincement reste possible. */
 @media(max-width:900px){input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),select,textarea,.dt th input,.dt th select{font-size:16px!important}}
+
+/* Retraits sur téléphone : champs date/heure dans la largeur de l'écran, cases à cocher lisibles */
+@media(max-width:700px){
+  .fold input[type=date],.fold input[type=time],.fold input[type=number],.fold input[type=text]{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;text-align:left}
+  .fold label:has(>input[type=checkbox]){flex-direction:row;align-items:center;gap:12px}
+  .fold input[type=checkbox],.rc-vis input[type=checkbox]{width:26px;height:26px;min-height:0;flex:none;margin:0;accent-color:var(--ac)}
+}
