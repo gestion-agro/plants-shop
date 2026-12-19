@@ -1,12 +1,12 @@
 // Modèle Excel verrouillé + lecture à l'import (nécessite ExcelJS chargé avant)
 const CATEGORIES = ['maraîcher', 'fleurs', 'aromatiques'];
-const COLS = [['espece', 28], ['categorie', 22], ['variete', 26], ['prix', 12], ['stock', 12], ['description', 60], ['photo', 40]];
+const COLS = [['espece', 28], ['categorie', 22], ['secteur', 22], ['variete', 26], ['prix', 12], ['stock', 12], ['description', 60], ['lien_photo', 40]];
 
 async function buildTemplate(password, rows = []) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Produits');
   ws.columns = COLS.map(([header, width]) => ({ header, key: header, width }));
-  ws.getColumn(6).alignment = { wrapText: true, vertical: 'top' };
+  ws.getColumn(7).alignment = { wrapText: true, vertical: 'top' };
   const head = ws.getRow(1);
   head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   head.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F7D3B' } }; c.protection = { locked: true }; });
@@ -17,8 +17,8 @@ async function buildTemplate(password, rows = []) {
   const li = wb.addWorksheet('Listes', { state: 'hidden' });
   (CATEGORIES.length ? CATEGORIES : ['maraîcher']).forEach((c, i) => { li.getCell(i + 1, 1).value = c; });
   dv('B', { type: 'list', allowBlank: true, formulae: ['Listes!$A$1:$A$' + Math.max(CATEGORIES.length, 1)], showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Catégorie', error: 'Choisissez une catégorie dans la liste.' });
-  dv('D', { type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, errorTitle: 'Prix', error: 'Nombre positif (ex. 2,50).' });
-  dv('E', { type: 'whole', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, errorTitle: 'Stock', error: 'Nombre entier positif.' });
+  dv('E', { type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, errorTitle: 'Prix', error: 'Nombre positif (ex. 2,50).' });
+  dv('F', { type: 'whole', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0], showErrorMessage: true, errorTitle: 'Stock', error: 'Nombre entier positif.' });
   rows.forEach((r, i) => COLS.forEach(([k], c) => { if (r[k] !== undefined && r[k] !== '') ws.getCell(i + 2, c + 1).value = r[k]; }));
   ws.views = [{ state: 'frozen', ySplit: 1 }];
   if (password) await ws.protect(password, { selectLockedCells: true, selectUnlockedCells: true, formatColumns: true, formatRows: true });
@@ -26,9 +26,9 @@ async function buildTemplate(password, rows = []) {
   const doc = wb.addWorksheet('Mode d\'emploi');
   doc.getColumn(1).width = 110;
   ['Remplir uniquement l\'onglet "Produits" : une ligne par produit.',
-   'espece : obligatoire (ex. Tomate). categorie : choisir dans la liste. variete : facultatif (ex. Cœur de bœuf).',
+   'espece : obligatoire (ex. Tomate). categorie : choisir dans la liste. secteur : sous-catégorie interne, facultatif (ex. Fleurs 1) ; elle est créée si elle n\'existe pas. variete : facultatif (ex. Cœur de bœuf).',
    'description : texte libre, Alt+Entrée pour passer à la ligne dans la cellule.',
-   'photo : lien (URL) d\'une image, facultatif (on peut aussi importer une photo depuis le site).',
+   'lien_photo : lien (URL) d\'une image, facultatif (on peut aussi importer une photo depuis le site).',
    'prix : prix TTC en euros (ex. 2,50). stock : entier (quantité disponible au départ).',
    'Les en-têtes sont verrouillés (ne rien renommer). Enregistrer en .xlsx puis, dans le site : Stock > Importer.',
    'Chaque ligne importée CRÉE un nouveau produit : ne réimportez pas deux fois le même fichier.'].forEach((t, i) => { doc.getCell(i + 1, 1).value = t; });
