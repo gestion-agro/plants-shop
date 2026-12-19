@@ -483,7 +483,7 @@ async function clients(box) {
 async function suivi(box) {
   const rows = must(await sb.from('vue_suivi_eleves').select('*').order('nom'));
   box.replaceChildren(h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Nom', 'Actif', 'Commandes validées', 'Commandes préparées', 'CA validé', 'Mouvements de stock'].map((x) => h('th', {}, x))),
-    rows.map((r) => h('tr', {}, h('td', {}, `${r.prenom} ${r.nom}`), h('td', {}, r.actif ? 'oui' : 'non'), h('td', {}, r.commandes_validees), h('td', {}, r.commandes_preparees), h('td', {}, eur(r.ca_valide)), h('td', {}, r.mouvements_stock))))));
+    rows.map((r) => h('tr', {}, h('td', {}, `${r.prenom} ${r.nom}` + (r.supprime ? ' (compte supprimé)' : '')), h('td', {}, r.actif ? 'oui' : 'non'), h('td', {}, r.commandes_validees), h('td', {}, r.commandes_preparees), h('td', {}, eur(r.ca_valide)), h('td', {}, r.mouvements_stock))))));
 }
 
 // ---------- COMPTES (profs) ----------
@@ -522,11 +522,11 @@ function mdpCompte(r) {
       catch (x) { res.replaceChildren(h('p', { class: 'err' }, x.message)); e.target.disabled = false; } } }, 'Changer le mot de passe'));
 }
 async function supprCompte(r) {
-  if (!confirm(`Supprimer le compte de ${r.prenom} ${r.nom} ?`)) return;
-  try { const d = await gerer({ action: 'delete', user_id: r.id }); alert(d.archive ? 'Ce compte a un historique (ventes, stock, préparations) : il a été désactivé au lieu d\'être supprimé.' : 'Compte supprimé.'); show(); } catch (x) { alert(x.message); }
+  if (!confirm(`Supprimer le compte de ${r.prenom} ${r.nom} ?\n\nLa personne ne pourra plus se connecter. Si elle a déjà fait des commandes, des ventes ou des mouvements de stock, son nom reste affiché sur ceux-ci.`)) return;
+  try { const d = await gerer({ action: 'delete', user_id: r.id }); alert(d.conserve ? 'Compte supprimé : la personne ne peut plus se connecter. Son nom reste sur ses ventes, préparations et mouvements de stock.' : 'Compte supprimé.'); show(); } catch (x) { alert(x.message); }
 }
 async function comptes(box, keep) {
-  const rows = must(await sb.from('profiles').select('*').order('role').order('nom'));
+  const rows = must(await sb.from('profiles').select('*').eq('supprime', false).order('role').order('nom'));
   let emails = {}, emailErr = ''; try { emails = (await gerer({ action: 'list' })).emails || {}; } catch (x) { emailErr = 'E-mails indisponibles (fonction manage-user non déployée ?) : ' + x.message; }
   const ta = h('textarea', { rows: 6, style: 'width:100%', placeholder: 'Un compte par ligne (le rôle se choisit au-dessus) :\nprénom;nom;email\nLéa;Martin;lea.martin@exemple.fr' });
   const role = h('select', {}, ROLES_CHOIX().map(([v, l]) => h('option', { value: v }, l)));
@@ -665,7 +665,7 @@ const repTexte = (c) => { const e = Object.entries(c.reponses || {}); if (e.leng
 
 // secteurs (sous-catégories internes) + attribution aux BTSA 2 (Bachelor, professeurs, administrateurs)
 async function attribBloc(cats) {
-  const bt = must(await sb.from('profiles').select('id,prenom,nom,actif').eq('role', 'btsa2').order('nom'));
+  const bt = must(await sb.from('profiles').select('id,prenom,nom,actif').eq('role', 'btsa2').eq('supprime', false).order('nom'));
   const pc = must(await sb.from('profil_categories').select('profile_id,categorie')), ps = must(await sb.from('profil_secteurs').select('profile_id,secteur_id'));
   const a = new Set([...pc.map((x) => x.profile_id + '|c|' + x.categorie), ...ps.map((x) => x.profile_id + '|s|' + x.secteur_id)]);
   const coche = (b, type, val, libelle) => h('label', { style: 'display:inline-flex;flex-direction:row;gap:4px;align-items:center;margin-right:14px' },
