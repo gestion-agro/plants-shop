@@ -369,7 +369,7 @@ async function produitsView(box) {
     rapport.append(...[creesSecteurs.length && h('p', {}, 'Secteurs créés : ' + creesSecteurs.join(', ') + ' (vérifiez qu\'il n\'y a pas de faute de frappe).'),
       erreurs.length ? h('div', {}, h('p', { class: 'err' }, `${erreurs.length} ligne(s) non importée(s) :`), h('ul', { style: 'max-height:220px;overflow:auto' }, erreurs.map((t) => h('li', {}, t)))) : h('p', { class: 'ok' }, 'Aucune erreur.')].filter(Boolean));
     fin.append(h('button', { class: 'pri', onclick: () => { dlg.close(); dlg.remove(); show(); } }, 'Fermer')); } });
-  const modele = async () => { const buf = await buildTemplate(C.CODE_MODELE || 'plants'); download('modele_produits.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
+  const modele = async () => { const buf = await buildTemplate(C.CODE_MODELE || 'plants', [], SECT.map((x) => x.nom)); download('modele_produits.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
   const photoBtn = (p) => { const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async (e) => { const file = e.target.files[0]; if (!file) return;
     try { const url = await uploadPhoto(file); const { error } = await sb.from('produits').update({ image_url: url }).eq('id', p.id); if (error) throw error; show(); } catch (x) { alert('Photo : ' + x.message); } } });
     return h('span', {}, p.image_url && h('img', { src: p.image_url, alt: '', style: 'width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:4px' }), h('button', { onclick: () => inp.click() }, p.image_url ? 'Changer' : 'Ajouter'), inp); };
