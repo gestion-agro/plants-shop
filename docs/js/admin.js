@@ -59,6 +59,7 @@ async function show() {
   if (matchMedia('(max-width:700px)').matches && !TEL.includes(tab)) tab = tabs[0][0];
   app.replaceChildren(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: (tab === k ? 'on' : '') + (TEL.includes(k) ? '' : ' pc'), onclick: () => { tab = k; show(); } }, l))),
     !estAdmin() && h('p', { class: 'mut phone-note' }, 'Produits, clients, comptes, canaux, caisse, structure et fin de campagne sont disponibles sur ordinateur.'), body);
+  body.replaceChildren(h('p', { class: 'mut', role: 'status' }, 'Chargement…'));
   ({ commandes, caisse: ventesCaisse, produits: produitsView, stock, creneaux: creneauxView, clients, suivi, comptes, canaux: canauxView, structure: structureView, campagne, journal: journalView, questionnaire: questionnaireView, mesventes: mesVentesView })[tab](body).catch((e) => body.replaceChildren(h('p', { class: 'err' }, e.message)));
 }
 const must = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
@@ -338,7 +339,14 @@ async function produitsView(box) {
     try { const url = await uploadPhoto(file); const { error } = await sb.from('produits').update({ image_url: url }).eq('id', p.id); if (error) throw error; show(); } catch (x) { alert('Photo : ' + x.message); } } });
     return h('span', {}, p.image_url && h('img', { src: p.image_url, alt: '', style: 'width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:4px' }), h('button', { onclick: () => inp.click() }, p.image_url ? 'Changer' : 'Ajouter'), inp); };
   const suppr = async (p) => { if (!confirm(`Supprimer définitivement « ${libP(p)} » ?`)) return;
-    const { error } = await sb.rpc('supprimer_produit', { p_id: p.id }); if (error) alert(error.message); else show(); };
+    const { error } = await sb.rpc('supprimer_produit', { p_id: p.id });
+    if (!error) { noter('Produit supprimé', libP(p)); return show(); }
+    if (/foreign key|historique|violates|déjà été commandé|vendu/i.test(error.message)) {   // produit déjà vendu ou avec mouvements de stock : on propose de le masquer
+      if (!confirm(`« ${libP(p)} » ne peut pas être supprimé : il a un historique (commandes, ventes ou stock) qu'il faut conserver.\n\nLe masquer de la boutique à la place ?`)) return;
+      const r = await sb.from('produits').update({ actif: false }).eq('id', p.id).select(); if (r.error || !r.data?.length) return alert(r.error ? r.error.message : 'Modification non appliquée.');
+      noter('Produit masqué (suppression impossible)', libP(p)); return show();
+    }
+    alert(error.message); };
   const cols = [
     ecriture && { key: 'photo', label: 'Photo', sort: false, filter: false, render: photoBtn },
     { key: 'nom', label: 'Espèce' }, { key: 'variete', label: 'Variété', get: (p) => p.variete || '' },
@@ -346,7 +354,7 @@ async function produitsView(box) {
     SECT.length > 0 && { key: 'secteur', label: 'Secteur', type: 'select', get: (p) => nomSecteur(p.secteur_id) },
     { key: 'prix', label: 'Prix €', type: 'num', render: (p) => h('input', { type: 'number', step: '0.01', value: p.prix, style: 'width:90px', onchange: async (e) => { const { error } = await sb.from('produits').update({ prix: +e.target.value }).eq('id', p.id); if (error) alert(error.message); else p.prix = +e.target.value; } }) },
     { key: 'actif', label: 'Visible', type: 'select', get: (p) => (p.actif ? 'oui' : 'non'), render: visibleBox },
-    { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), estProf() && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
+    { key: 'act', label: '', sort: false, filter: false, render: (p) => h('span', {}, h('button', { onclick: () => editProduit(p) }, 'Modifier'), (estCatalogue() || estBtsa2()) && h('button', { class: 'bad', onclick: () => suppr(p) }, 'Supprimer')) }];
   const colsF = cols.filter(Boolean).filter((c) => ecriture || c.key !== 'act'); if (!ecriture) colsF.forEach((c) => { if (c.key === 'prix' || c.key === 'actif') delete c.render; });
   const attribPanel = estCatalogue() ? await attribBloc(cats) : '';
   // gestion des catégories
